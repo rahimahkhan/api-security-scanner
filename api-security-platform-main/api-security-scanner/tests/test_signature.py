@@ -94,6 +94,54 @@ def test_signature_xss_not_stolen_by_sql_error_evidence():
     assert res2["attack_type"] == "SQL_Injection"
     assert res2["finding_status"] == "Confirmed"
 
+def test_signature_xss_not_stolen_on_error_page():
+    """Laravel DynaST LA-02, 2026-11-29: an XSS payload that breaks the
+    query returns a 500 whose body holds BOTH a SQL error and the verbatim
+    reflection (the error message echoes the full SQL query). The sweep
+    guard's XSS clause required a 2xx status, so the guard failed on the
+    only condition that did not hold and the finding was stolen to
+    SQL_Injection — three Confirmed SQLi on /search, zero XSS. Reflection
+    is the evidence whatever the status, so the 2xx gate is gone from both
+    the guard and the XSS branch's Confirmed condition."""
+    detector = SignatureDetector()
+    payload = "<script>alert('xss')</script>"
+    baseline = {
+        "response_body": "<html><body>Search results</body></html>",
+        "status_code": 200,
+        "response_size": 100,
+    }
+    sample = {
+        "url": "http://127.0.0.1:13317/search?q=Acme",
+        "payload": payload,
+        "attack_category": "Cross_Site_Scripting",
+        "status_code": 500,
+        "response_size": 15000,
+        "response_headers": {"Content-Type": "text/html; charset=UTF-8"},
+        "response_body": "<html><body><h1>Server Error</h1><p>SQLSTATE[42000]: Syntax error "
+                         "or access violation: 1064 You have an error in your SQL syntax; "
+                         "check the manual that corresponds to your MariaDB server version "
+                         "for the right syntax to use near 'xss')</script>%' OR body LIKE "
+                         "'%<script>alert('xss')</script>%')' at line 1 (Connection: mysql, "
+                         "SQL: SELECT title, body, slug FROM posts WHERE status = "
+                         "'published')</p></body></html>",
+    }
+    res = detector.analyze(sample, baseline)
+    assert res["attack_type"] == "XSS"
+    assert res["finding_status"] == "Confirmed"
+    assert res["points"] == 40
+
+    # Control: same 500 + SQL error, no reflection — the steal still
+    # applies, and the finding is SQL_Injection.
+    sample_no_refl = dict(sample)
+    sample_no_refl["response_body"] = (
+        "<html><body><h1>Server Error</h1><p>SQLSTATE[42000]: Syntax error "
+        "or access violation: 1064 You have an error in your SQL syntax; "
+        "check the manual that corresponds to your MariaDB server version "
+        "for the right syntax to use near '' at line 1</p></body></html>")
+    res2 = detector.analyze(sample_no_refl, baseline)
+    assert res2["attack_type"] == "SQL_Injection"
+    assert res2["finding_status"] == "Confirmed"
+
 def test_waf_status_code_filter():
     detector = SignatureDetector()
     # NOTE: (202, 0) was removed from this list: a 202 Accepted with an empty

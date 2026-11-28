@@ -1498,7 +1498,15 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         parameter=_bound_param, ml_res=ml_res, dl_res=dl_res)
 
                     # Print Console Breakdown
-                    print(f"  [{test_item['type']}] -> Layer 1: {sig_res['points']} pts | ML: {ml_res['points']} pts | DL: {dl_res['total_layer3_points']} pts | SCORE: {score} [{severity}]")
+                    # Show the detector's saved category, not the probe's
+                    # queue type (2026-11-29, laravel LA-02): the sweep can
+                    # re-attribute a finding, and the log must agree with
+                    # the database. Falls back to the queue type when the
+                    # detector matched nothing.
+                    _log_category = sig_res.get("attack_type")
+                    if not _log_category or _log_category == "None":
+                        _log_category = test_item["type"]
+                    print(f"  [{_log_category}] -> Layer 1: {sig_res['points']} pts | ML: {ml_res['points']} pts | DL: {dl_res['total_layer3_points']} pts | SCORE: {score} [{severity}]")
 
                     # Persist Result to SQLite Database
                     with _DB_WRITE_LOCK:

@@ -491,10 +491,15 @@ class SignatureDetector:
                     # finding to SQL_Injection even though the XSS proof
                     # held (php DynaST PH-06). The check mirrors the XSS
                     # branch's own proof condition.
+                    # 2026-11-29 (laravel DynaST LA-02): the 2xx gate is
+                    # gone — the 500 error page reflected the payload
+                    # verbatim inside the echoed SQL query, so the guard
+                    # failed on the only condition that did not hold.
+                    # Reflection is the evidence whatever the status.
                     or (candidate_category == "XSS" and payload and payload in resp_body
                         and payload not in baseline_body
                         and any(ct in content_type for ct in ("text/html", "application/xml"))
-                        and resp_size > 0 and 200 <= resp_status < 300)
+                        and resp_size > 0)
                 )
                 if not _candidate_has_evidence:
                     candidate_category = response_evidence_category
@@ -525,8 +530,12 @@ class SignatureDetector:
                 # Verbatim unescaped Reflection check in text/html or application/xml.
                 # AUDIT-1: the payload must not already be in the baseline — a
                 # page that always prints the literal string is not reflection.
+                # 2026-11-29 (laravel LA-02): no status gate — a verbatim
+                # unescaped reflection in HTML is proof whatever the status;
+                # error pages that echo the request unescaped are a real
+                # reflected-XSS vector.
                 is_html_xml = any(ct in content_type for ct in ["text/html", "application/xml"])
-                if payload and payload in resp_body and payload not in baseline_body and is_html_xml and resp_size > 0 and 200 <= resp_status < 300:
+                if payload and payload in resp_body and payload not in baseline_body and is_html_xml and resp_size > 0:
                     matched = True
                     has_proof = True
                     finding_status = "Confirmed"
