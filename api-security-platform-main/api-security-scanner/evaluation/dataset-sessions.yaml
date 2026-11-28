@@ -14,8 +14,11 @@
 # (2026-11-27 19:55/21:24/21:37 PKT) fall between the clone and the next
 # pull — so all three ran on remote 707e164f.
 # harness_commit: the evaluation code the LABELING ran on (label_dataset.py
-# + ground-truth files at that commit). The 2026-11-28 re-label of sessions
-# 3, 4, 6, 7 ran on the pulled 8157cae harness.
+# + ground-truth files at that commit). Sessions 6/7 were labeled on the
+# pulled 8157cae harness (2026-11-28); sessions 3/4 were first labeled on
+# 8157cae, then re-labeled 2026-11-28 23:22 PKT on the 6c2d6e5e harness
+# (the FA-02 ground-truth restriction) — the current files are from the
+# second re-label. Sessions 9/10 were labeled on 6c2d6e5e.
 
 version: v1
 sessions:
@@ -24,7 +27,7 @@ sessions:
     tier: development
     mode: vulnerable
     scanner_commit: 707e164f
-    harness_commit: 8157cae
+    harness_commit: 6c2d6e5e
     run_date: "2026-11-27"
     labeled_date: "2026-11-28"
     file: /home/codespace/dynast-dataset-logs/dataset-session-3-labeled.jsonl
@@ -33,7 +36,7 @@ sessions:
     tier: development
     mode: safe
     scanner_commit: 707e164f
-    harness_commit: 8157cae
+    harness_commit: 6c2d6e5e
     run_date: "2026-11-27"
     labeled_date: "2026-11-28"
     file: /home/codespace/dynast-dataset-logs/dataset-session-4-labeled.jsonl
@@ -55,6 +58,24 @@ sessions:
     run_date: "2026-11-27"
     labeled_date: "2026-11-28"
     file: /home/codespace/dynast-dataset-logs/dataset-session-7-labeled.jsonl
+  - id: 9
+    app: nestjs
+    tier: development
+    mode: vulnerable
+    scanner_commit: 6c2d6e5e
+    harness_commit: 6c2d6e5e
+    run_date: "2026-11-28"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-9-labeled.jsonl
+  - id: 10
+    app: nestjs
+    tier: development
+    mode: safe
+    scanner_commit: 6c2d6e5e
+    harness_commit: 6c2d6e5e
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-10-labeled.jsonl
   - id: 8
     app: nestjs
     tier: development
