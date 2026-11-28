@@ -1088,6 +1088,44 @@ def test_command_injection_time_payload_carries_delay_syntax():
     assert re.search(r"(?i)\bsleep\b", payload)
 
 
+# --- Command_Injection follows the endpoint's discovered method (FA-02 fix) ---
+
+def test_command_injection_follows_discovered_method():
+    """FA-02 regression: the Command_Injection queue items carry no hard-coded
+    method, so _resolve_test_method falls back to the endpoint's discovered
+    method. A hard-coded GET sent POST-only endpoints a 405 and the payload
+    never reached the shell (POST /api/reports/export, JSON field "name")."""
+    from main import _resolve_test_method
+
+    cmdi = {"type": "Command_Injection", "payload": "; cat /etc/passwd"}
+    cmdi_time = {"type": "Command_Injection_Time", "attack_category": "Command_Injection", "payload": "; cat /etc/passwd; sleep 5"}
+    # Spec-discovered POST endpoint (no HTML form): the endpoint method wins.
+    post_ep = {"url": "https://example.test/api/reports/export", "method": "POST", "json_fields": ["name"]}
+    assert _resolve_test_method(post_ep, cmdi, "POST") == "POST"
+    assert _resolve_test_method(post_ep, cmdi_time, "POST") == "POST"
+    # GET endpoint: unchanged — still GET.
+    get_ep = {"url": "https://example.test/api/search", "method": "GET", "query_fields": ["q"]}
+    assert _resolve_test_method(get_ep, cmdi, "GET") == "GET"
+    assert _resolve_test_method(get_ep, cmdi_time, "GET") == "GET"
+    # Form-discovered endpoint: the form method still wins, as before.
+    form_ep = {"url": "https://example.test/search", "method": "GET", "form_method": "POST", "form_fields": ["q"]}
+    assert _resolve_test_method(form_ep, cmdi, "GET") == "POST"
+
+
+def test_command_injection_binds_json_field_on_post_endpoint():
+    """The FA-02 payload must land in the endpoint's JSON body field, not as
+    a query parameter: _probe_targets returns the JSON fields for POST, and
+    _bind_json_payload_to_endpoint builds the body with the payload in the
+    target field."""
+    from main import _bind_json_payload_to_endpoint, _probe_targets
+
+    ep = {"url": "https://example.test/api/reports/export", "method": "POST", "json_fields": ["name"]}
+    assert _probe_targets(ep, "POST", False) == ["name"]
+    assert _bind_json_payload_to_endpoint(ep, "POST", "; cat /etc/passwd", "name") == {"name": "; cat /etc/passwd"}
+    # A GET probe against the same fields binds nothing as JSON.
+    assert _bind_json_payload_to_endpoint(ep, "GET", "; cat /etc/passwd", "name") is None
+
+
 def test_command_injection_time_probe_categorises_as_command_injection():
     # Regression: the queue item overrides attack_category to
     # Command_Injection. Without it, a URL containing "exec" matches the

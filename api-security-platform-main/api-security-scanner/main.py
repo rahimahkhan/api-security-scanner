@@ -1167,7 +1167,16 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             # payload-syntax rule by itself.
             {"type": "SQL_Injection_Error", "attack_category": "SQL_Injection", "payload": "'", "method": "GET"},
             {"type": "Cross_Site_Scripting", "payload": "<script>alert('xss')</script>", "method": "POST"},
-            {"type": "Command_Injection", "payload": "; cat /etc/passwd", "method": "GET"},
+            # No "method" key on the Command_Injection items — deliberate.
+            # The probe follows the endpoint's discovered method
+            # (_resolve_test_method falls back to default_method). A
+            # hard-coded GET sent POST-only endpoints a 405 and the payload
+            # never reached the shell: FA-02 (POST /api/reports/export,
+            # JSON field "name") was missed entirely on the DynaST fastapi
+            # app for this reason. On GET endpoints the resolved method is
+            # still GET, so behaviour there is unchanged; on POST endpoints
+            # the payload binds into the JSON/form field like SQL_Injection.
+            {"type": "Command_Injection", "payload": "; cat /etc/passwd"},
             # Time-based CMDi mirror of SQL_Injection_Time (D6 fix): the payload
             # carries BOTH a command the signature layer recognises ("; cat")
             # for categorisation AND an explicit delay function ("sleep") that
@@ -1176,7 +1185,8 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             # layer: "Command_Injection_Time" is not a signature category, and
             # without the override a URL containing "exec" would match the
             # SQLi EXEC keyword and steal the categorisation.
-            {"type": "Command_Injection_Time", "attack_category": "Command_Injection", "payload": "; cat /etc/passwd; sleep 5", "method": "GET"},
+            # (No "method" key here either — same reason as above.)
+            {"type": "Command_Injection_Time", "attack_category": "Command_Injection", "payload": "; cat /etc/passwd; sleep 5"},
             {"type": "Local_File_Inclusion", "payload": "../../../../../../etc/passwd", "method": "GET"},
             {"type": "Open_Redirect", "payload": "https://example.com/api-security-redirect-check", "method": "GET", "follow_redirects": False},
             # Generic BOLA probe (D2 fix): the URL's numeric/UUID ID segment is
