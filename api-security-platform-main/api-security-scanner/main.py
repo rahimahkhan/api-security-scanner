@@ -325,6 +325,14 @@ _SEED_ENDPOINT_SEGMENTS = {
 }
 
 
+# The XSS probe payload must carry no quotes (2026-11-29, laravel LA-02):
+# a quote breaks SQL queries on endpoints that interpolate the parameter,
+# forcing a 500 JSON error where the reflection is not HTML proof, so the
+# probe never reaches the reflective page. The quoteless variant reflects
+# wherever the quoted one does for HTML-context XSS, so nothing is lost.
+XSS_PROBE_PAYLOAD = "<script>alert(1)</script>"
+
+
 def _select_test_queue(ep_info: Dict[str, Any], active_test_queue: List[Dict[str, Any]]):
     """Select a bounded, non-destructive probe set for an endpoint/module."""
     path = urlsplit(ep_info.get("url", "")).path.lower()
@@ -1166,7 +1174,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             # the expected category since the bare quote matches no
             # payload-syntax rule by itself.
             {"type": "SQL_Injection_Error", "attack_category": "SQL_Injection", "payload": "'", "method": "GET"},
-            {"type": "Cross_Site_Scripting", "payload": "<script>alert('xss')</script>", "method": "POST"},
+            {"type": "Cross_Site_Scripting", "payload": XSS_PROBE_PAYLOAD, "method": "POST"},
             # No "method" key on the Command_Injection items — deliberate.
             # The probe follows the endpoint's discovered method
             # (_resolve_test_method falls back to default_method). A

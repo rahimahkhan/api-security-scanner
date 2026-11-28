@@ -1153,3 +1153,48 @@ def test_command_injection_time_probe_categorises_as_command_injection():
     fast = SignatureDetector().analyze(telemetry, baseline_telemetry={"response_time": 0.2})
     assert fast["finding_status"] == "Suspected"
     assert fast["has_proof"] is False
+
+
+# --- XSS probe payload carries no quotes (laravel LA-02) ---
+
+def test_xss_probe_payload_is_quoteless():
+    """LA-02 regression: the XSS queue payload must not contain a quote.
+    The old payload <script>alert('xss')</script> broke SQL queries on
+    endpoints that interpolate the parameter, forcing a 500 JSON error
+    where the reflection is not HTML proof — so the probe never reached
+    the reflective page and the finding was attributed to SQL_Injection.
+    The quoteless payload reaches the reflective 200 page (laravel
+    /search echoes q verbatim in HTML) and still matches the XSS rule."""
+    import re
+
+    from main import XSS_PROBE_PAYLOAD
+    from detection.signature import SignatureDetector
+
+    assert "'" not in XSS_PROBE_PAYLOAD
+    assert '"' not in XSS_PROBE_PAYLOAD
+    assert "<script>" in XSS_PROBE_PAYLOAD and "</script>" in XSS_PROBE_PAYLOAD
+    # It must still categorise as XSS by payload syntax.
+    assert re.search(r"(?i)<script[^>]*>.*?</script>", XSS_PROBE_PAYLOAD)
+    # And it must Confirm on a verbatim HTML reflection (the laravel case).
+    res = SignatureDetector().analyze(
+        {
+            "url": "http://127.0.0.1:13317/search?q=Acme",
+            "payload": XSS_PROBE_PAYLOAD,
+            "attack_category": "Cross_Site_Scripting",
+            "status_code": 200,
+            "response_size": 202,
+            "response_headers": {"Content-Type": "text/html; charset=utf-8"},
+            "response_body": "<!doctype html><html><body><h1>Search</h1>"
+                             "<p>Results for: <script>alert(1)</script></p>"
+                             "<ul></ul></body></html>",
+        },
+        baseline_telemetry={
+            "response_body": "<!doctype html><html><body><h1>Search</h1>"
+                             "<p>Results for: </p><ul></ul></body></html>",
+            "status_code": 200,
+            "response_size": 180,
+        },
+    )
+    assert res["attack_type"] == "XSS"
+    assert res["finding_status"] == "Confirmed"
+    assert res["points"] == 40
