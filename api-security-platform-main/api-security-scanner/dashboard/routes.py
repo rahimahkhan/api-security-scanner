@@ -677,6 +677,21 @@ def history():
                            q=request.args.get("q") or "",
                            severity=severity, date=date)
 
+def _proof_detail(finding):
+    """Parse the stored proof JSON (2026-11-29 scoring audit).
+
+    Returns the proof record dict, or None when the finding carries no
+    proof (Suspected / Informational, or a pre-audit row).
+    """
+    raw = getattr(finding, "proof_detail", None)
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+
+
 @dashboard_bp.route("/finding/<finding_id>")
 def finding_detail(finding_id):
     finding = get_finding_by_id(finding_id)
@@ -696,7 +711,11 @@ def finding_detail(finding_id):
             finding.lstm_score,
             finding.autoencoder_score,
         )
-    return render_template("report.html", finding=finding)
+    return render_template(
+        "report.html",
+        finding=finding,
+        proof_detail=_proof_detail(finding) if finding else None,
+    )
 
 @dashboard_bp.route("/export/<session_id>")
 def export_report(session_id):
@@ -727,6 +746,10 @@ def export_report(session_id):
             "method": f.endpoint.method if f.endpoint else "GET",
             "attack_type": f.attack_type,
             "finding_status": f.finding_status,
+            # Scoring audit (2026-11-29): finding_status IS the confidence
+            # field; proof_detail is the structured proof record.
+            "confidence": f.finding_status,
+            "proof_detail": _proof_detail(f),
             "severity": f.severity,
             "risk_score": f.risk_score,
             "signature_triggered": f.signature_triggered,
@@ -1131,6 +1154,8 @@ def api_get_session(session_id):
             "severity": f.severity,
             "risk_score": f.risk_score,
             "finding_status": f.finding_status,
+            "confidence": f.finding_status,
+            "proof_detail": _proof_detail(f),
             "signature_triggered": f.signature_triggered,
             "ml_score": f.ml_score,
             "lstm_score": f.lstm_score,

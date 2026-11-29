@@ -14,11 +14,26 @@
     <dl class="kv">
         <dt>Attack category</dt><dd>{{ finding.attack_type }}</dd>
         <dt>Severity</dt><dd><span class="badge {{ finding.severity|lower }}">{{ finding.severity }}</span></dd>
-        <dt>Status</dt><dd>{{ finding.finding_status }}</dd>
+        <dt>Confidence</dt><dd>{{ finding.finding_status }}</dd>
         <dt>Risk score</dt><dd>{{ finding.risk_score }} / 100</dd>
         <dt>Triggered rule</dt><dd><code>{{ finding.signature_triggered or 'N/A' }}</code></dd>
     </dl>
 </div>
+
+{% if proof_detail %}
+<div class="card mb-2">
+    <h3>Proof</h3>
+    <dl class="kv">
+        <dt>Baseline</dt><dd>{{ proof_detail.baseline or 'No baseline recorded' }}</dd>
+        <dt>Test</dt><dd><code>{{ proof_detail.test.method }} {{ proof_detail.test.endpoint }}</code>{% if proof_detail.test.payload %}<br><code>{{ proof_detail.test.payload }}</code>{% endif %}</dd>
+        <dt>Control</dt><dd>{% if proof_detail.control %}{{ proof_detail.control.type }}{% if proof_detail.control.repeat %} — {{ proof_detail.control.repeat }}{% endif %}{% if proof_detail.control.control %} — {{ proof_detail.control.control }}{% endif %}{% if proof_detail.control.reproduced_delay_s is defined %} — reproduced delay {{ proof_detail.control.reproduced_delay_s }}s{% endif %}{% else %}No separate control step for this category; proof is baseline-relative evidence.{% endif %}</dd>
+        <dt>Expected</dt><dd>{{ proof_detail.expected }}</dd>
+        <dt>Actual</dt><dd>{{ proof_detail.actual }}</dd>
+        <dt>Confidence</dt><dd>{{ proof_detail.confidence }}</dd>
+        <dt>Reason</dt><dd>{{ proof_detail.reason }}</dd>
+    </dl>
+</div>
+{% endif %}
 
 <div class="card mb-2">
     <h3>Detection layers</h3>

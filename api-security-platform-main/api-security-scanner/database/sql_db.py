@@ -56,6 +56,12 @@ def init_db():
                 conn.execute(text("ALTER TABLE findings ADD COLUMN finding_status VARCHAR(30) DEFAULT 'Informational' NOT NULL"))
                 conn.commit()
                 logger.info("Migrated findings table: added finding_status column.")
+            # Structured proof record (2026-11-29 scoring audit): JSON text,
+            # NULL for Suspected/Informational findings.
+            if columns and "proof_detail" not in columns:
+                conn.execute(text("ALTER TABLE findings ADD COLUMN proof_detail TEXT"))
+                conn.commit()
+                logger.info("Migrated findings table: added proof_detail column.")
             # Ensure scan_sessions.status exists for existing SQLite database.
             # Backfill as 'complete': every pre-existing row finished its scan.
             result = conn.execute(text("PRAGMA table_info(scan_sessions)"))
@@ -348,7 +354,8 @@ def save_finding(
     request_payload: str = "",
     response_status: int = 200,
     response_size: int = 0,
-    response_time: float = 0.0
+    response_time: float = 0.0,
+    proof_detail: Optional[str] = None
 ) -> Finding:
     db = SessionLocal()
     try:
@@ -359,6 +366,7 @@ def save_finding(
             finding_status=finding_status,
             severity=severity,
             risk_score=risk_score,
+            proof_detail=proof_detail,
             signature_triggered=signature_triggered,
             ml_score=ml_score,
             lstm_score=lstm_score,

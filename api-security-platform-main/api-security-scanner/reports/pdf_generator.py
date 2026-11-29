@@ -129,7 +129,7 @@ class PDFReportGenerator:
         # Findings Detail Table (appendix)
         story.append(Paragraph("Appendix: Full Findings Detail", h2_style))
         
-        table_headers = ["Endpoint", "Attack Type", "Severity", "Score", "Recommendation"]
+        table_headers = ["Endpoint", "Attack Type", "Severity", "Confidence", "Score", "Recommendation"]
         table_rows = [[Paragraph(f"<b>{h}</b>", body_style) for h in table_headers]]
 
         for f in findings:
@@ -138,15 +138,16 @@ class PDFReportGenerator:
                 Paragraph(str(ep_url), body_style),
                 Paragraph(str(f.get("attack_type", "None")), body_style),
                 Paragraph(str(f.get("severity", "Low")), body_style),
+                Paragraph(str(f.get("finding_status", "Informational")), body_style),
                 Paragraph(str(f.get("risk_score", 0.0)), body_style),
                 Paragraph(str(f.get("recommendation", "N/A")), body_style)
             ]
             table_rows.append(row)
 
         if len(table_rows) == 1:
-            table_rows.append([Paragraph("No vulnerabilities or anomalies flagged.", body_style)] + [Paragraph("", body_style)]*4)
+            table_rows.append([Paragraph("No vulnerabilities or anomalies flagged.", body_style)] + [Paragraph("", body_style)]*5)
 
-        findings_table = Table(table_rows, colWidths=[120, 90, 60, 50, 220])
+        findings_table = Table(table_rows, colWidths=[110, 80, 55, 65, 45, 185])
         findings_table.setStyle(TableStyle([
             ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#e2e8f0')),
             ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#cbd5e1')),

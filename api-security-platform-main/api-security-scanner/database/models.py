@@ -138,6 +138,12 @@ class Finding(Base):
     finding_status = Column(String(30), nullable=False, default="Informational")
     severity = Column(String(20), nullable=False, default="Low")
     risk_score = Column(Float, default=0.0)
+    # Scoring audit (2026-11-29): structured proof record (JSON) for a
+    # Confirmed finding — baseline/test/control/expected/actual/
+    # confidence/reason. NULL for Suspected/Informational findings.
+    # No separate confidence column: finding_status IS the confidence
+    # field (Confirmed / Suspected / Informational).
+    proof_detail = Column(Text, nullable=True, default=None)
     signature_triggered = Column(String(255), default="")
     ml_score = Column(Float, default=0.0)
     lstm_score = Column(Float, default=0.0)

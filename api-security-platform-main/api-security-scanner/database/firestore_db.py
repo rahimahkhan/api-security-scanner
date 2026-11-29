@@ -260,6 +260,7 @@ def save_finding(
     response_status: int = 200,
     response_size: int = 0,
     response_time: float = 0.0,
+    proof_detail=None,
 ):
     db = _fs()
     # Denormalize the endpoint's url/method onto the finding (no JOINs in Firestore).
@@ -288,6 +289,7 @@ def save_finding(
         "response_status": response_status,
         "response_size": response_size,
         "response_time": response_time,
+        "proof_detail": proof_detail,
         "created_at": _now(),
     })
     return _doc_to_ns(ref.get())

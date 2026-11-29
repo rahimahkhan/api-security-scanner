@@ -863,6 +863,15 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
             return _downgrade("balanced-quote control request failed")
         if _response_has_sql_error(signature_detector, control.get("response_body", "")):
             return _downgrade("error also present on balanced-quote control")
+        # Both gates passed: record the control structurally for the
+        # formal proof record (2026-11-29 scoring audit). This is the
+        # outcome of checks that actually ran — not a new claim.
+        sig_res["proof_control"] = {
+            "type": "balanced-quote control",
+            "control_payload": control_payload,
+            "repeat": "SQL error reproduced on sequential identical repeat",
+            "control": "SQL error absent on balanced-quote control",
+        }
     return sig_res
 
 
@@ -1070,7 +1079,9 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     endpoint_url=url,
                     http_method=method,
                     payload_had_effect=True,
-                    telemetry_data=req_data
+                    telemetry_data=req_data,
+                    baseline_telemetry={},
+                    payload=json.dumps(json_payload) if json_payload is not None else ""
                 )
                 score = risk_summary["total_score"]
 
@@ -1083,7 +1094,8 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         severity=risk_summary["severity"],
                         risk_score=score,
                         finding_status=risk_summary.get("finding_status", "Informational"),
-                        signature_triggered=sig_res.get("proof_of_concept") or sig_res.get("pattern_matched", ""),
+                        signature_triggered=sig_res.get("pattern_matched", "") or "",
+                        proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                         ml_score=ml_res.get("points", 0.0),
                         lstm_score=dl_res.get("lstm_points", 0.0),
                         autoencoder_score=dl_res.get("autoencoder_points", 0.0),
@@ -1483,7 +1495,9 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         endpoint_url=test_url,
                         http_method=test_method,
                         payload_had_effect=req_data.get("payload_had_effect", True),
-                        telemetry_data=req_data
+                        telemetry_data=req_data,
+                        baseline_telemetry=baseline_telemetry,
+                        payload=payload_str
                     )
 
                     score = risk_summary["total_score"]
@@ -1534,7 +1548,12 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                                 severity=severity,
                                 risk_score=score,
                                 finding_status=risk_summary.get("finding_status", "Informational"),
-                                signature_triggered=sig_res.get("proof_of_concept") or sig_res.get("pattern_matched", ""),
+                                # Scoring audit (2026-11-29): signature_triggered
+                                # holds the rule/pattern name (the dashboard
+                                # labels it "Triggered rule"); the proof text
+                                # now lives in the structured proof_detail.
+                                signature_triggered=sig_res.get("pattern_matched", "") or "",
+                                proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                                 ml_score=ml_res.get("points", 0.0),
                                 lstm_score=dl_res.get("lstm_points", 0.0),
                                 autoencoder_score=dl_res.get("autoencoder_points", 0.0),

@@ -15,7 +15,10 @@ def test_risk_scorer_calculations():
     # points are recorded in the breakdown but contribute 0 to the score.
     assert res["total_score"] == 70.0
     assert res["severity"] == "CRITICAL"
-    assert res["confidence_level"] == 3
+    # confidence_level was a misnomer for the triggered-layer count
+    # (scoring audit 2026-11-29); layers_triggered is the real field.
+    assert res["layers_triggered"] == 3
+    assert res["confidence"] == "Confirmed"
     assert res["finding_status"] == "Confirmed"
     assert "recommendation" in res
 
@@ -97,12 +100,13 @@ def test_confirmed_proof_gets_full_confidence_without_layer_agreement():
     assert result["finding_status"] == "Confirmed"
 
 
-def test_suspected_findings_capped_below_critical():
-    """A signature match WITHOUT exploit proof is capped at HIGH; CRITICAL
-    is reserved for confirmed (proof-backed) findings. With ML/DL advisory
-    (weight 0), the highest possible non-proof score is the signature cap
-    (40), so the cap is unreachable by construction — but the rule stays
-    as a safety net."""
+def test_suspected_findings_keep_category_severity():
+    """Scoring audit (2026-11-29): the old rule that capped Suspected
+    findings at HIGH is REMOVED — it conflated severity with confidence.
+    Severity is now the category's impact; confidence is the proof
+    status. A Suspected SQLi is Critical severity with Suspected
+    confidence; a Confirmed XSS is High severity with Confirmed
+    confidence (not CRITICAL)."""
     scorer = RiskScorer()
     mock_sig = {"matched": True, "has_proof": False, "attack_type": "XSS", "points": 40.0}
     mock_ml = {"is_anomaly": True, "points": 20.0}
@@ -113,18 +117,31 @@ def test_suspected_findings_capped_below_critical():
         telemetry_data={"status_code": 200, "response_size": 100, "response_time": 0.1},
     )
     assert res["total_score"] == 40.0  # signature only; ML/DL weight 0
-    assert res["severity"] == "HIGH"   # ...and proof-gating caps it there
+    assert res["severity"] == "HIGH"   # XSS impact, not a proof cap
+    assert res["confidence"] == "Suspected"
     assert res["is_vulnerable"] is False
     assert res["finding_status"] == "Suspected"
 
-    # With proof, CRITICAL is allowed.
+    # With proof, the confidence changes — the severity does not.
     mock_sig["has_proof"] = True
     res_confirmed = scorer.calculate_risk(
         mock_sig, mock_ml, mock_dl, "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 100, "response_time": 0.1},
     )
-    assert res_confirmed["severity"] == "CRITICAL"
+    assert res_confirmed["total_score"] == 70.0
+    assert res_confirmed["severity"] == "HIGH"  # audit change: was CRITICAL
+    assert res_confirmed["confidence"] == "Confirmed"
     assert res_confirmed["finding_status"] == "Confirmed"
+
+    # A Suspected SQLi keeps Critical severity (impact) with Suspected
+    # confidence — the cap is gone.
+    mock_sqli = {"matched": True, "has_proof": False, "attack_type": "SQL_Injection", "points": 40.0}
+    res_sqli = scorer.calculate_risk(
+        mock_sqli, mock_ml, mock_dl, "http://localhost/api", "GET",
+        telemetry_data={"status_code": 200, "response_size": 100, "response_time": 0.1},
+    )
+    assert res_sqli["severity"] == "CRITICAL"
+    assert res_sqli["confidence"] == "Suspected"
 
 
 def test_passive_informational_note_stays_informational():

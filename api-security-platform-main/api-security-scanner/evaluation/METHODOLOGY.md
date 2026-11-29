@@ -184,19 +184,43 @@ freeze.
 ## 8. Scoring — what a number means
 
 - A Confirmed finding scores **70** (40 signature points + 30 proof
-  bonus). Suspected is capped below Confirmed; a pure ML/DL anomaly is
-  Informational, not Suspected.
+  bonus). Suspected is capped below Confirmed **in score** (max 40
+  without proof); a pure ML/DL anomaly is Informational, not
+  Suspected. The numeric score is unchanged by the 2026-11-29 audit.
 - ML/DL contribute **0** to the operational risk score
   (`ML_WEIGHT = DL_WEIGHT = 0.0`, 2026-11-27): they are experimental
   advisory signals, recorded but not scored. No ML/DL claim stronger
   than "experimental advisory signal" belongs in the README, the
   report, or the website until a model passes the ablation test.
-- **Open work, not yet implemented:** 70 mixes severity and
-  confidence in one field — a Confirmed low-impact issue and a
-  Confirmed critical issue both score 70. The next scoring audit
-  separates proof status (Confirmed / Suspected / Informational),
-  severity (Low / Medium / High / Critical), confidence (strength of
-  evidence), and the derived risk score into distinct fields.
+- **Scoring audit (2026-11-29, implemented):** severity and confidence
+  are now separate fields. Severity is the category's **impact**
+  (`CATEGORY_SEVERITY` in `detection/risk_scorer.py`): SQLi, CMDi and
+  BOLA are Critical; XSS, LFI, mass assignment and XXE are High; open
+  redirect, sensitive-data exposure, verbose errors and auth weakness
+  are Medium; misconfiguration, CORS and rate-limit observations are
+  Low. Confidence is the proof status — `finding_status`
+  (Confirmed / Suspected / Informational). A Confirmed open redirect
+  is Medium severity with Confirmed confidence; a Suspected SQLi is
+  Critical severity with Suspected confidence. The old rule that
+  capped Suspected findings at HIGH severity is removed — it conflated
+  the two fields this audit separates. Ranking is by the pair
+  (severity, confidence); the dashboard's group weights already
+  implement that order. **Session-level** overall severity stays
+  score-derived with its no-Confirmed cap
+  (`dashboard/results_grouping.py`); only per-finding severity
+  changed. The evaluator is unaffected: it counts Confirmed by
+  `finding_status`, so recall and precision are unchanged — only the
+  severity labels on the same findings change. Dataset labels are
+  unaffected (they key on category/template/parameter).
+- **Formal proof component (2026-11-29, implemented):** every
+  Confirmed finding stores a structured proof record
+  (`Finding.proof_detail`, JSON): baseline, test (endpoint, method,
+  payload), control, expected, actual, confidence, reason. The
+  control field holds the outcome of a control that actually ran
+  (balanced-quote control for error-based SQLi, time-based re-probe,
+  canary verification) and is null where no control step exists for
+  the category — never invented. `signature_triggered` now holds the
+  rule/pattern name, not the proof text.
 
 ## 9. Evaluation tiers (2026-11-28)
 

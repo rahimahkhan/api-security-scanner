@@ -55,13 +55,14 @@ class HTMLReportExporter:
                 <td><code>{ep_url}</code></td>
                 <td>{f.get('attack_type', 'None')}</td>
                 <td><span class="badge {sev_class}">{f.get('severity', 'Low')}</span></td>
+                <td>{f.get('finding_status', 'Informational')}</td>
                 <td><strong>{f.get('risk_score', 0.0)}</strong></td>
                 <td>{f.get('recommendation', 'N/A')}</td>
             </tr>
             """
 
         if not findings_rows_html:
-            findings_rows_html = "<tr><td colspan='5' style='text-align:center;'>No vulnerabilities or anomalies flagged for this session.</td></tr>"
+            findings_rows_html = "<tr><td colspan='6' style='text-align:center;'>No vulnerabilities or anomalies flagged for this session.</td></tr>"
 
         html_content = f"""<!DOCTYPE html>
 <html lang="en">
@@ -121,6 +122,7 @@ class HTMLReportExporter:
                     <th>Endpoint</th>
                     <th>Attack Type</th>
                     <th>Severity</th>
+                    <th>Confidence</th>
                     <th>Risk Score</th>
                     <th>Recommendation</th>
                 </tr>

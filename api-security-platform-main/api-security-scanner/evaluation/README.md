@@ -116,7 +116,12 @@ advisory signals, weight 0 in the risk score.** Their points are
 recorded (points_breakdown, ml_result, dl_result) but do not
 contribute to `total_score`, and their agreement no longer discounts
 the signature score. A Confirmed finding scores 40 + 30 proof bonus =
-70 (CRITICAL) instead of 100. Until a model passes the ablation test,
+70. Since the 2026-11-29 scoring audit, 70 no longer means CRITICAL:
+severity is the category's impact (SQLi/CMDi/BOLA Critical; XSS/LFI/
+mass-assignment/XXE High; open redirect/sensitive-data/verbose-error/
+auth-weakness Medium; misconfiguration/CORS/rate-limit Low) and
+confidence is the proof status (Confirmed / Suspected /
+Informational). Until a model passes the ablation test,
 no ML/DL claim stronger than "experimental advisory signal" belongs in
 the README, the report, or the website.
 
