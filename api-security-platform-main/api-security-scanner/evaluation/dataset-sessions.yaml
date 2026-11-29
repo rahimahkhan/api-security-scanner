@@ -18,7 +18,9 @@
 # pulled 8157cae harness (2026-11-28); sessions 3/4 were first labeled on
 # 8157cae, then re-labeled 2026-11-28 23:22 PKT on the 6c2d6e5e harness
 # (the FA-02 ground-truth restriction) — the current files are from the
-# second re-label. Sessions 9/10 were labeled on 6c2d6e5e.
+# second re-label. Sessions 9/10 were labeled on 6c2d6e5e. Sessions 11-16
+# were labeled on the same tip as their scanner code (7280ad22 / 15daf751 /
+# 0597b78c).
 
 version: v1
 sessions:
@@ -76,6 +78,24 @@ sessions:
     run_date: "2026-11-29"
     labeled_date: "2026-11-29"
     file: /home/codespace/dynast-dataset-logs/dataset-session-10-labeled.jsonl
+  - id: 15
+    app: laravel
+    tier: development
+    mode: vulnerable
+    scanner_commit: 0597b78c
+    harness_commit: 0597b78c
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-15-labeled.jsonl
+  - id: 16
+    app: laravel
+    tier: development
+    mode: safe
+    scanner_commit: 0597b78c
+    harness_commit: 0597b78c
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-16-labeled.jsonl
   - id: 8
     app: nestjs
     tier: development
@@ -99,3 +119,49 @@ sessions:
     status: superseded
     superseded_by: 6
     reason: "Same 44 pairs as session 6, scanned on pre-fix code (PH-06 missed by the XSS evidence-sweep bug). Session 6 is the same run on fixed code."
+  - id: 11
+    app: laravel
+    tier: development
+    mode: vulnerable
+    scanner_commit: 7280ad22
+    harness_commit: 7280ad22
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-11-labeled.jsonl
+    status: superseded
+    superseded_by: 15
+    reason: "Same 63 pairs as session 15, scanned on pre-fix code (7280ad22, before the quoteless XSS payload fix 0597b78c): LA-02 missed — the XSS probe's quotes broke the SQL and the sweep stole the finding to SQL_Injection. Session 15 is the same run on fixed code."
+  - id: 12
+    app: laravel
+    tier: development
+    mode: vulnerable
+    scanner_commit: 7280ad22
+    harness_commit: 7280ad22
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-12-labeled.jsonl
+    status: superseded
+    superseded_by: 15
+    reason: "Re-run of session 11 on the same pre-fix code (7280ad22); identical score and label. Superseded by session 15."
+  - id: 13
+    app: laravel
+    tier: development
+    mode: vulnerable
+    scanner_commit: 7280ad22
+    harness_commit: 7280ad22
+    run_date: "2026-11-29"
+    status: superseded
+    superseded_by: 15
+    reason: "Scored but never labeled (no labeled file exists); same pre-fix run as 11/12 on 7280ad22. Superseded by session 15."
+  - id: 14
+    app: laravel
+    tier: development
+    mode: vulnerable
+    scanner_commit: 15daf751
+    harness_commit: 15daf751
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-14-labeled.jsonl
+    status: superseded
+    superseded_by: 15
+    reason: "Same 63 pairs as session 15, scanned on XSS-sweep-fix-v1 code (15daf751): fix v1 did not change the live outcome — LA-02 still missed (the scanner got a JSON error response, not HTML reflection). Session 15 is the same run on the quoteless-payload code."
