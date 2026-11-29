@@ -23,7 +23,7 @@
 # 0597b78c). Sessions 17/18 ran on 9217b3b; session 18 was labeled on the
 # same tip.
 
-version: v3
+version: v4
 sessions:
   - id: 3
     app: fastapi
@@ -110,6 +110,26 @@ sessions:
     labeled_date: "2026-11-29"
     file: /home/codespace/dynast-dataset-logs/dataset-session-18-labeled.jsonl
     note: "Re-scan of session 3 on the CMDi-dispatch-fixed code (7280ad22) + scoring audit (0cfc872). 427 pairs, 12 positive (11 effective, 1 not-effective). Score: Confirmed TP 4, FP 0, recall 44%, precision 100% (n=4); Confirmed+Suspected TP 7, FP 58, recall 78%, precision 11% (n=65); missed FA-09, FA-10. FA-02 is a Suspected TP (2x Suspected Command_Injection @10 on /api/reports/export) but did not Confirm: the probe goes out as POST now, but with parameter '' — the endpoint takes a raw Request, so the spec declares no requestBody and discovery records no json_fields; the payload goes out as a raw body and the shell never runs it. See METHODOLOGY.md §12.1. Supersedes session 3."
+  - id: 20
+    app: rails
+    tier: development
+    mode: vulnerable
+    scanner_commit: b773fb1f
+    harness_commit: b773fb1f
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-20-labeled.jsonl
+    note: "Rails vuln, 5th and last app (collection stops at 5 apps per METHODOLOGY.md §11 amendment). 24 pairs, 0 positive. Score: Confirmed TP 0, FP 0, recall 0%, precision 0% (n=0); Confirmed+Suspected TP 0, FP 1 (Mass_Assignment Suspected @10 on POST /api/signup/start — the GT item RA-08 is /api/signup/profile, so a genuine FP), recall 0%, precision 0% (n=1); missed all 9 (RA-01..RA-09). Cause: discovery found 4 endpoints vs 37 ops surface (no spec); none of the 9 GT routes was reachable except / and the signup flow."
+  - id: 21
+    app: rails
+    tier: development
+    mode: safe
+    scanner_commit: b773fb1f
+    harness_commit: b773fb1f
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-21-labeled.jsonl
+    note: "Rails safe twin. 24 pairs, 0 positive. Score: 0 Confirmed; Confirmed+Suspected FP 1 (same systematic Mass_Assignment Suspected on POST /api/signup/start as the vuln scan). All 5 safe twins: 0 Confirmed."
   - id: 8
     app: nestjs
     tier: development
@@ -189,3 +209,12 @@ sessions:
     status: superseded
     superseded_by: 18
     reason: "Duplicate run of the same fastapi re-scan on the same code (9217b3b), finished minutes before session 18; identical structure (427 pairs, 10 /export lines). Never scored or labeled. Superseded by session 18, the run whose log was pasted and verified."
+  - id: 19
+    app: rails
+    tier: development
+    mode: vulnerable
+    scanner_commit: b773fb1f
+    harness_commit: b773fb1f
+    run_date: "2026-11-29"
+    status: excluded
+    reason: "Dead-target scan: the manual container crashed at Puma boot (missing tmp/pids) before the scan, health check 000, 0 endpoints, 8x Network_Error. Log deleted (dataset-session-19.jsonl), never scored or labeled. The DB session id is consumed; the real rails scan is session 20."
