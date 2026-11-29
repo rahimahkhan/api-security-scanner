@@ -312,3 +312,64 @@ numbers arrive.
   realistic candidates. The LSTM and autoencoder will probably not
   clear the bar. Dropping them with the evidence is a valid outcome
   — it is a result, not a failure.
+
+Amendment (2026-11-29): collection stops at **5 apps** — rails is
+the 5th and last (fastapi, php, nestjs, laravel, rails). The ~60
+unique positives target is dropped: the yield after 4 apps was 16
+unique positives, and a 6th app adds ~3 hours for a small gain. The
+dataset freezes at what the 5 apps yield, and the limitation is
+written honestly in the report. Recorded in
+PROTOCOL-2026-11-28.md before any rails results exist.
+
+## 12. Known limitations and future enhancements (2026-11-29)
+
+### 12.1 The scanner cannot bind a payload to an undeclared JSON body field
+
+A POST endpoint whose handler takes a raw request (no declared
+body model) has no `requestBody` in its OpenAPI spec, so discovery
+records no JSON fields for it, and the probe has nothing to bind
+into. The probe goes out as a raw body, which the endpoint cannot
+parse as JSON. This is a discovery limitation, not a detection
+failure, and it is recorded rather than worked around before the
+freeze — adding field guessing now would tune the scanner to its
+own benchmark (see 12.2).
+
+Evidence — FA-02, `POST /api/reports/export` on fastapi, session 18
+(2026-11-29, re-scan on the CMDi dispatch fix, remote 9217b3b):
+
+- The dispatch fix works: both Command_Injection probes went out as
+  POST (probe status 500, not the 405 the GET probes show in the
+  same log).
+- The binding fails: `parameter` is `''` on both CMDi probes — the
+  payload went out as a raw POST body. The endpoint reads `name`
+  from `await request.json()`, which fails on a non-JSON body, so
+  the shell never runs the payload: no command output in the
+  response, no 5-second delay on the sleep variant.
+- The endpoint does return the command output when the field is
+  reached, so it is testable — the scanner simply cannot learn the
+  field name from the spec.
+- Result: FA-02 moved from missed (session 3) to Suspected TP
+  (session 18, 2× Suspected Command_Injection @10) but did not
+  Confirm. It stays in the ground truth as an in-scope item.
+- Correction to the earlier local verification: the toy app used
+  for the dispatch A/B served an OpenAPI spec that DECLARES the
+  `name` field, so the scanner knew where to bind the payload
+  there. The toy verified the method fix, not the bench's binding
+  condition.
+
+Consequence, stated honestly: Command_Injection has 0 unique
+positives in the dataset, so the dataset cannot measure CMDi
+recall, and the ML models cannot learn it. This belongs in the
+report's limitations and in SRS §8.1.
+
+### 12.2 Future enhancements
+
+- JSON field guessing for undeclared POST bodies: try a small list
+  of common field names when a POST endpoint declares no body.
+  Real scanners (ZAP, Burp) do this, so it is a missing feature,
+  not a defect — but it is NOT added before the freeze. It would
+  change probe volume and the Suspected layer, which was just
+  measured, and every earlier session was scanned without it; the
+  numbers would no longer be comparable without re-scans. It can be
+  added after the held-out runs plan is settled, if the supervisor
+  wants it.

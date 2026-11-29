@@ -20,9 +20,10 @@
 # (the FA-02 ground-truth restriction) — the current files are from the
 # second re-label. Sessions 9/10 were labeled on 6c2d6e5e. Sessions 11-16
 # were labeled on the same tip as their scanner code (7280ad22 / 15daf751 /
-# 0597b78c).
+# 0597b78c). Sessions 17/18 ran on 9217b3b; session 18 was labeled on the
+# same tip.
 
-version: v2
+version: v3
 sessions:
   - id: 3
     app: fastapi
@@ -33,6 +34,9 @@ sessions:
     run_date: "2026-11-27"
     labeled_date: "2026-11-28"
     file: /home/codespace/dynast-dataset-logs/dataset-session-3-labeled.jsonl
+    status: superseded
+    superseded_by: 18
+    reason: "Same fastapi vulnerable run as session 18, scanned on pre-fix code (707e164f, before the CMDi dispatch fix 7280ad22): FA-02 missed — the CMDi probe went out as GET and 405'd. Session 18 is the same run on fixed code; FA-02 is now a Suspected TP, still not Confirmed (see METHODOLOGY.md §12.1). 443 pairs vs session 18's 427."
   - id: 4
     app: fastapi
     tier: development
@@ -96,6 +100,16 @@ sessions:
     run_date: "2026-11-29"
     labeled_date: "2026-11-29"
     file: /home/codespace/dynast-dataset-logs/dataset-session-16-labeled.jsonl
+  - id: 18
+    app: fastapi
+    tier: development
+    mode: vulnerable
+    scanner_commit: 9217b3b
+    harness_commit: 9217b3b
+    run_date: "2026-11-29"
+    labeled_date: "2026-11-29"
+    file: /home/codespace/dynast-dataset-logs/dataset-session-18-labeled.jsonl
+    note: "Re-scan of session 3 on the CMDi-dispatch-fixed code (7280ad22) + scoring audit (0cfc872). 427 pairs, 12 positive (11 effective, 1 not-effective). Score: Confirmed TP 4, FP 0, recall 44%, precision 100% (n=4); Confirmed+Suspected TP 7, FP 58, recall 78%, precision 11% (n=65); missed FA-09, FA-10. FA-02 is a Suspected TP (2x Suspected Command_Injection @10 on /api/reports/export) but did not Confirm: the probe goes out as POST now, but with parameter '' — the endpoint takes a raw Request, so the spec declares no requestBody and discovery records no json_fields; the payload goes out as a raw body and the shell never runs it. See METHODOLOGY.md §12.1. Supersedes session 3."
   - id: 8
     app: nestjs
     tier: development
@@ -165,3 +179,13 @@ sessions:
     status: superseded
     superseded_by: 15
     reason: "Same 63 pairs as session 15, scanned on XSS-sweep-fix-v1 code (15daf751): fix v1 did not change the live outcome — LA-02 still missed (the scanner got a JSON error response, not HTML reflection). Session 15 is the same run on the quoteless-payload code."
+  - id: 17
+    app: fastapi
+    tier: development
+    mode: vulnerable
+    scanner_commit: 9217b3b
+    harness_commit: 9217b3b
+    run_date: "2026-11-29"
+    status: superseded
+    superseded_by: 18
+    reason: "Duplicate run of the same fastapi re-scan on the same code (9217b3b), finished minutes before session 18; identical structure (427 pairs, 10 /export lines). Never scored or labeled. Superseded by session 18, the run whose log was pasted and verified."
