@@ -38,9 +38,9 @@
 <div class="card mb-2">
     <h3>Detection layers</h3>
     <ul style="margin-left:1.2rem; font-size:0.92rem; color:var(--text-2);">
-        <li><strong>Signature rules:</strong> {{ [(((finding.risk_score or 0.0) - (finding.ml_score or 0.0) - ((finding.lstm_score or 0.0) + (finding.autoencoder_score or 0.0))) | round(2)), 0.0] | max }} pts</li>
+        <li><strong>Signature rules:</strong> {{ [(((finding.risk_score or 0.0) - (finding.ml_score or 0.0) - (finding.lstm_score or 0.0)) | round(2)), 0.0] | max }} pts</li>
         <li><strong>ML anomaly model:</strong> {{ (finding.ml_score or 0.0) | round(2) }} pts</li>
-        <li><strong>Deep learning (LSTM + autoencoder):</strong> {{ ((finding.lstm_score or 0.0) + (finding.autoencoder_score or 0.0)) | round(2) }} pts</li>
+        <li><strong>Deep learning (LSTM):</strong> {{ (finding.lstm_score or 0.0) | round(2) }} pts</li>
     </ul>
 </div>
 

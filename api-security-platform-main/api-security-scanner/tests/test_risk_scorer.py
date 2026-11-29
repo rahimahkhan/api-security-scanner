@@ -6,13 +6,13 @@ def test_risk_scorer_calculations():
     
     mock_sig = {"matched": True, "has_proof": True, "attack_type": "SQL_Injection", "points": 40.0, "finding_status": "Confirmed"}
     mock_ml = {"is_anomaly": True, "anomaly_score": 0.5, "points": 12.5}
-    mock_dl = {"lstm_probability": 0.5, "lstm_points": 7.5, "autoencoder_points": 10.0}
+    mock_dl = {"lstm_probability": 0.85, "lstm_points": 7.5}
 
     res = scorer.calculate_risk(mock_sig, mock_ml, mock_dl, "http://localhost/api", "GET")
     
     # ML/DL are advisory (weight 0, 2026-11-27 measurement): 40 signature
-    # + 30 verified-proof bonus = 70. The ML (12.5) + LSTM (7.5) + AE (10)
-    # points are recorded in the breakdown but contribute 0 to the score.
+    # + 30 verified-proof bonus = 70. The ML (12.5) + LSTM (7.5) points
+    # are recorded in the breakdown but contribute 0 to the score.
     assert res["total_score"] == 70.0
     assert res["severity"] == "CRITICAL"
     # confidence_level was a misnomer for the triggered-layer count
@@ -25,16 +25,15 @@ def test_risk_scorer_calculations():
 def test_risk_scorer_layer_caps_and_boundaries():
     scorer = RiskScorer()
 
-    # Enforce layer caps (Sig=40, ML=25, LSTM=15, AE=20, Total=100)
+    # Enforce layer caps (Sig=40, ML=25, LSTM=15, Total=100)
     mock_sig_over = {"matched": True, "has_proof": True, "points": 90.0, "finding_status": "Confirmed"}
     mock_ml_over = {"is_anomaly": True, "points": 50.0}
-    mock_dl_over = {"lstm_points": 30.0, "autoencoder_points": 40.0}
+    mock_dl_over = {"lstm_points": 30.0}
 
     res_cap = scorer.calculate_risk(mock_sig_over, mock_ml_over, mock_dl_over)
     assert res_cap["points_breakdown"]["signature_points"] == 40.0
     assert res_cap["points_breakdown"]["ml_points"] == 25.0
     assert res_cap["points_breakdown"]["lstm_points"] == 15.0
-    assert res_cap["points_breakdown"]["autoencoder_points"] == 20.0
     # Layer caps still apply to the recorded (advisory) points, but the
     # score is signature-only: 40 + 30 proof bonus = 70.
     assert res_cap["total_score"] == 70.0
@@ -59,7 +58,7 @@ def test_ml_dl_advisory_only_no_signature_match():
     # 1. Clean request with zero signature/ML/DL points -> Total score 0.0
     clean_sig = {"matched": False, "has_proof": False, "attack_type": "None", "points": 0.0}
     clean_ml = {"is_anomaly": False, "points": 0.0}
-    clean_dl = {"lstm_points": 0.0, "autoencoder_points": 0.0}
+    clean_dl = {"lstm_points": 0.0}
 
     res_clean = scorer.calculate_risk(clean_sig, clean_ml, clean_dl, "http://localhost/api", "GET")
     assert res_clean["total_score"] == 0.0
@@ -72,7 +71,7 @@ def test_ml_dl_advisory_only_no_signature_match():
     # vulnerability.
     mock_sig_no_proof = {"matched": False, "has_proof": False, "attack_type": "SQL_Injection", "points": 40.0}
     mock_ml = {"is_anomaly": True, "points": 12.5}
-    mock_dl = {"lstm_points": 7.5, "autoencoder_points": 10.0}
+    mock_dl = {"lstm_points": 7.5}
 
     res_anom = scorer.calculate_risk(mock_sig_no_proof, mock_ml, mock_dl, "http://localhost/api", "GET")
     assert res_anom["total_score"] == 0.0
@@ -80,7 +79,6 @@ def test_ml_dl_advisory_only_no_signature_match():
     assert res_anom["finding_status"] == "Informational"
     assert res_anom["points_breakdown"]["ml_points"] == 12.5
     assert res_anom["points_breakdown"]["lstm_points"] == 7.5
-    assert res_anom["points_breakdown"]["autoencoder_points"] == 10.0
 
 
 def test_confirmed_proof_gets_full_confidence_without_layer_agreement():
@@ -88,7 +86,7 @@ def test_confirmed_proof_gets_full_confidence_without_layer_agreement():
     result = scorer.calculate_risk(
         {"matched": True, "has_proof": True, "points": 40.0, "finding_status": "Confirmed"},
         {"is_anomaly": False, "points": 0.0},
-        {"lstm_points": 0.0, "autoencoder_points": 0.0}
+        {"lstm_points": 0.0}
     )
 
     assert result["confidence_multiplier"] == 1.0
@@ -110,7 +108,7 @@ def test_suspected_findings_keep_category_severity():
     scorer = RiskScorer()
     mock_sig = {"matched": True, "has_proof": False, "attack_type": "XSS", "points": 40.0}
     mock_ml = {"is_anomaly": True, "points": 20.0}
-    mock_dl = {"is_anomaly": True, "lstm_points": 15.0, "autoencoder_points": 20.0}
+    mock_dl = {"is_anomaly": True, "lstm_points": 15.0}
 
     res = scorer.calculate_risk(
         mock_sig, mock_ml, mock_dl, "http://localhost/api", "GET",
@@ -162,7 +160,7 @@ def test_passive_informational_note_stays_informational():
     }
     # ML sees an anomaly in the same response; DL contributes nothing.
     ml = {"is_anomaly": True, "points": 20.0, "supervised_points": 5.0}
-    dl = {"lstm_points": 0.0, "autoencoder_points": 0.0}
+    dl = {"lstm_points": 0.0}
     res = scorer.calculate_risk(
         sig, ml, dl, "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 500, "response_time": 0.2},
@@ -190,7 +188,7 @@ def test_ml_only_anomaly_is_informational_advisory():
     res = scorer.calculate_risk(
         {"matched": False, "has_proof": False, "points": 0.0},
         {"is_anomaly": True, "points": 22.0},
-        {"lstm_points": 0.0, "autoencoder_points": 0.0},
+        {"lstm_points": 0.0},
         "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 500, "response_time": 0.2},
     )
@@ -207,7 +205,7 @@ def test_confirmed_note_not_pinned_to_informational():
         {"matched": True, "has_proof": True, "points": 40.0,
          "finding_status": "Informational"},  # weird but possible input
         {"is_anomaly": False, "points": 0.0},
-        {"lstm_points": 0.0, "autoencoder_points": 0.0},
+        {"lstm_points": 0.0},
         "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 500, "response_time": 0.2},
     )

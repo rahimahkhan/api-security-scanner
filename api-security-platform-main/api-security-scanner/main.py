@@ -591,9 +591,8 @@ def _balanced_quote_control(payload):
 #
 # Features: the logged dict is the live extractor's output — the 15
 # differential keys the tabular models consume (ml_pipeline/feature_extractor
-# FEATURE_KEYS). The autoencoder's 17 raw features are NOT in that dict;
-# they are recomputed offline from the raw bodies, which is why the raw
-# logs matter. (An earlier comment wrongly said "17-feature dict".)
+# FEATURE_KEYS). The raw response bodies are also logged, which is why
+# the raw logs matter.
 #
 # SECRETS: raw responses can contain secrets (VAmPI returns plaintext
 # passwords). Logs are gitignored (dataset-logs/, dataset-session-*.jsonl)
@@ -738,8 +737,6 @@ def log_dataset_pair(session_id, target_url, test_item, test_method, test_url,
                 "ml_points": (ml_res or {}).get("points"),
                 "lstm_probability": (dl_res or {}).get("lstm_probability"),
                 "lstm_points": (dl_res or {}).get("lstm_points"),
-                "autoencoder_error": (dl_res or {}).get("autoencoder_error"),
-                "autoencoder_points": (dl_res or {}).get("autoencoder_points"),
                 "total_score": risk_summary.get("total_score"),
             },
             "baseline": {
@@ -1098,7 +1095,6 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                         ml_score=ml_res.get("points", 0.0),
                         lstm_score=dl_res.get("lstm_points", 0.0),
-                        autoencoder_score=dl_res.get("autoencoder_points", 0.0),
                         recommendation=risk_summary.get("recommendation", ""),
                         request_payload=json.dumps(json_payload) if json_payload is not None else "",
                         response_status=req_data.get("status_code", 200),
@@ -1261,24 +1257,6 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     # bogus differential-response findings on clean endpoints.
                     "response_body": baseline_req.get("response_body", ""),
                 }
-
-                # Baseline feature vector for Layer 3: the autoencoder scores each
-                # probe's EXCESS reconstruction error over the target's own normal
-                # response, so an app unlike the training services doesn't read as
-                # anomalous merely for existing (see DeepLearningDetector.analyze).
-                baseline_features = response_parser.extract_features(
-                    {
-                        "status_code": baseline_telemetry["status_code"],
-                        "response_size": baseline_telemetry["response_size"],
-                        "response_time": baseline_telemetry["response_time"],
-                        "response_body": baseline_telemetry["response_body"],
-                        "headers": baseline_req.get("response_headers", {}),
-                        "method": default_method,
-                        "payload": "",
-                        "url": base_ep_url,
-                    },
-                    baseline_telemetry=baseline_telemetry,
-                )
 
                 baseline_is_frontend_shell = _is_frontend_shell_response(
                     base_ep_url,
@@ -1484,8 +1462,8 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     # Layer 2 - ML Anomaly Detection (Isolation Forest)
                     ml_res = ml_detector.predict(features)
 
-                    # Layer 3 - Deep Learning (PyTorch LSTM + Autoencoder)
-                    dl_res = dl_detector.analyze(response_body, features, baseline_feature_dict=baseline_features)
+                    # Layer 3 - Deep Learning (PyTorch LSTM)
+                    dl_res = dl_detector.analyze(response_body, features)
 
                     # Risk Scoring Calculation
                     risk_summary = risk_scorer.calculate_risk(
@@ -1556,7 +1534,6 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                                 proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                                 ml_score=ml_res.get("points", 0.0),
                                 lstm_score=dl_res.get("lstm_points", 0.0),
-                                autoencoder_score=dl_res.get("autoencoder_points", 0.0),
                                 recommendation=risk_summary.get("recommendation", ""),
                                 request_payload=payload_str,
                                 response_status=req_data.get("status_code", 200),

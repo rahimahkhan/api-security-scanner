@@ -11,13 +11,12 @@ class RiskScorer:
     """
     Risk Scoring Engine
     Combines point contributions from Layer 1 (Signature), Layer 2 (Isolation Forest ML),
-    and Layer 3 (PyTorch LSTM + Autoencoder DL), normalizes the score to 0-100, and assigns severity.
+    and Layer 3 (PyTorch LSTM DL), normalizes the score to 0-100, and assigns severity.
     """
 
     MAX_SIG_POINTS = 40.0
     MAX_ML_POINTS = 25.0
     MAX_LSTM_POINTS = 15.0
-    MAX_AE_POINTS = 20.0
     MAX_SUPERVISED_POINTS = 10.0
     MAX_TOTAL_POINTS = 100.0
 
@@ -25,8 +24,10 @@ class RiskScorer:
     # Measured on the labeled pilot set (n=429 pairs, 30 positives;
     # evaluation/measure_models.py): adding ML/DL points to the signature
     # score LOWERS pooled PR-AUC (0.797 signature alone -> 0.769 shipped
-    # total). The autoencoder is near chance (0.119 vs 0.07 base rate) and
-    # the ML anomaly score (0.225) and LSTM (0.339) both lose to a simple
+    # total). The Layer 3 reconstruction-error model was removed
+    # 2026-11-29 after the retrain (evaluation/retrain-v4.md measured it
+    # at PR-AUC 0.026 vs chance 0.021, near chance in every block). The
+    # ML anomaly score (0.225) and LSTM (0.339) both lose to a simple
     # rule baseline (0.452). Until a model passes the ablation test, ML/DL
     # are separate advisory signals, not part of the score: their points
     # are still recorded (points_breakdown, ml_result, dl_result) so the
@@ -346,7 +347,6 @@ class RiskScorer:
                     "signature_points": 0.0,
                     "ml_points": 0.0,
                     "lstm_points": 0.0,
-                    "autoencoder_points": 0.0,
                     "supervised_points": 0.0,
                     "raw_total_points": 0.0
                 },
@@ -386,7 +386,6 @@ class RiskScorer:
                     "signature_points": 0.0,
                     "ml_points": 0.0,
                     "lstm_points": 0.0,
-                    "autoencoder_points": 0.0,
                     "supervised_points": 0.0,
                     "raw_total_points": 0.0
                 },
@@ -399,7 +398,6 @@ class RiskScorer:
         # Section 4: Layer Point Calculations
         ml_points = min(float(ml_result.get("points", 0.0)), self.MAX_ML_POINTS)
         lstm_points = min(float(dl_result.get("lstm_points", 0.0)), self.MAX_LSTM_POINTS)
-        ae_points = min(float(dl_result.get("autoencoder_points", 0.0)), self.MAX_AE_POINTS)
         supervised_points = min(float(ml_result.get("supervised_points", 0.0)), self.MAX_SUPERVISED_POINTS)
 
         # Triggered Layer Conditions. A signature match is a detection signal;
@@ -415,16 +413,14 @@ class RiskScorer:
         sig_points = min(sig_points_raw, self.MAX_SIG_POINTS) if signature_triggered else 0.0
 
         ml_is_anomaly = bool(ml_result.get("is_anomaly", False) or ml_points >= 10.0)
-        # dl_is_suspicious: the autoencoder (response-feature anomaly) OR the
-        # response-body LSTM. The LSTM is trained on real target response
-        # bodies (exploit-effect vs normal), so a high probability IS target
-        # evidence — unlike the retired payload-text LSTM, which only
-        # described our own input and was excluded for that reason. The 0.8
-        # bar is conservative: on the training corpus, benign bodies score
-        # <= 0.47 and exploit-effect bodies >= 0.88.
+        # dl_is_suspicious: the response-body LSTM. The LSTM is trained on
+        # real target response bodies (exploit-effect vs normal), so a high
+        # probability IS target evidence — unlike the retired payload-text
+        # LSTM, which only described our own input and was excluded for
+        # that reason. The 0.8 bar is conservative: on the training corpus,
+        # benign bodies score <= 0.47 and exploit-effect bodies >= 0.88.
         dl_is_suspicious = bool(
             dl_result.get("is_anomaly", False)
-            or ae_points >= 10.0
             or float(dl_result.get("lstm_probability", 0.0)) >= 0.8
         )
 
@@ -454,7 +450,7 @@ class RiskScorer:
         raw_total = (
             sig_points
             + self.ML_WEIGHT * (ml_points + supervised_points)
-            + self.DL_WEIGHT * (lstm_points + ae_points)
+            + self.DL_WEIGHT * lstm_points
         )
         if has_proof:
             # Verified exploit proof is the strongest possible signal. A lone
@@ -572,7 +568,6 @@ class RiskScorer:
                 "signature_points": sig_points,
                 "ml_points": ml_points,
                 "lstm_points": lstm_points,
-                "autoencoder_points": ae_points,
                 "supervised_points": supervised_points,
                 "ml_weight": self.ML_WEIGHT,
                 "dl_weight": self.DL_WEIGHT,
@@ -594,7 +589,7 @@ if __name__ == "__main__":
 
     mock_sig = {"matched": True, "attack_type": "SQL_Injection", "points": 90, "pattern_matched": "1=1"}
     mock_ml = {"is_anomaly": True, "anomaly_score": 0.65, "points": 26.0}
-    mock_dl = {"lstm_probability": 0.85, "lstm_points": 25.5, "autoencoder_points": 18.0}
+    mock_dl = {"lstm_probability": 0.85, "lstm_points": 25.5}
 
     res = scorer.calculate_risk(mock_sig, mock_ml, mock_dl, "http://localhost:5000/api/users", "GET")
     print("\n[+] Risk Scorer Output:")

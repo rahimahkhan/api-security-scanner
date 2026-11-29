@@ -36,14 +36,13 @@ def test_preflight_positive_all_artifacts_present():
         required = [
             "isolation_forest.pkl",
             "response_lstm.pt",
-            "autoencoder.pt",
             "response_char_vocab.json",
         ]
         for fname in required:
             (models_path / fname).write_bytes(b"dummy")
 
         # Optional files
-        optional = ["feature_scaler.pkl", "autoencoder_scaler.pkl", "autoencoder_threshold.txt"]
+        optional = ["feature_scaler.pkl"]
         for fname in optional:
             (models_path / fname).write_bytes(b"opt")
 

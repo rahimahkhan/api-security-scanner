@@ -82,7 +82,7 @@ def test_suspected_signature_is_not_reported_as_vulnerability():
             "proof_of_concept": "Payload syntax matched without proof",
         },
         {"is_anomaly": False, "points": 0},
-        {"lstm_points": 0, "autoencoder_points": 0},
+        {"lstm_points": 0},
         "http://example.test/health",
         "GET",
         telemetry_data={"status_code": 200, "response_size": 16, "response_time": 0.01},

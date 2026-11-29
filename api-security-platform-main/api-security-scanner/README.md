@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/rahimahkhan/api-security-scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/rahimahkhan/api-security-scanner/actions/workflows/ci.yml)
 
-A standalone API security testing, structure inspection, and anomaly detection platform built with **Python 3.11**, **Flask**, **scikit-learn (Isolation Forest)**, **PyTorch (LSTM + Autoencoder)**, and **SQLAlchemy**. Detection is signature-based (Layer 1); the ML/DL layers (Layers 2–3) are **experimental advisory signals** — they are shown alongside findings but do not contribute to the risk score (measured 2026-11-27 on a labeled pilot set: adding them lowered the score's quality, so their weight is 0 until a model passes the ablation test; see `evaluation/README.md`).
+A standalone API security testing, structure inspection, and anomaly detection platform built with **Python 3.11**, **Flask**, **scikit-learn (Isolation Forest)**, **PyTorch (LSTM)**, and **SQLAlchemy**. Detection is signature-based (Layer 1); the ML/DL layers (Layers 2–3) are **experimental advisory signals** — they are shown alongside findings but do not contribute to the risk score (measured 2026-11-27 on a labeled pilot set: adding them lowered the score's quality, so their weight is 0 until a model passes the ablation test; see `evaluation/README.md`).
 
 The platform analyzes live API target URLs without requiring OpenAPI specification documents.
 
@@ -12,7 +12,7 @@ The platform analyzes live API target URLs without requiring OpenAPI specificati
 
 1. **Layer 1 — Signature Engine**: Evaluates HTTP request/response headers, parameters, and bodies against deterministic regex rules, missing security header patterns, stack trace error exposures, and PII leaks.
 2. **Layer 2 — ML Anomaly Detection (experimental advisory signal)**: Extracts 15 response-differential features (`response-diff-14-v1`) — how each probe's response deviates from its baseline: status/size/time changes, error-keyword deltas, reflection checks, content-type changes — and scores them with a trained **Isolation Forest** plus a calibrated tabular ranker. Both models are trained on **686 real (baseline, probe) response pairs** in `ml_pipeline/datasets/response_diff_v1.csv` (live benign traffic + locally collected safe-echo responses); never on payload text. Their scores are shown as advisory signals only and do **not** contribute to the risk score (weight 0 since 2026-11-27 — see the measurement note in `evaluation/README.md`).
-3. **Layer 3 — Deep Learning (experimental advisory signal)**: A PyTorch **Autoencoder** trained on benign response-differential features flags responses that reconstruct poorly; a character-level **LSTM** trained on real response bodies (exploit-effect vs normal) classifies the target's response. Both models measure the target's behavior — no model in the scoring path is trained on payload text. Like Layer 2, their scores are advisory only and do **not** contribute to the risk score (weight 0 since 2026-11-27).
+3. **Layer 3 — Deep Learning (experimental advisory signal)**: A character-level **LSTM** trained on real response bodies (exploit-effect vs normal) classifies the target's response. It measures the target's behavior — no model in the scoring path is trained on payload text. Like Layer 2, its score is advisory only and does **not** contribute to the risk score (weight 0 since 2026-11-27). (The Layer 3 autoencoder was removed 2026-11-29 after the retrain measured it near chance — see `evaluation/METHODOLOGY.md` §12.3.)
 
 ---
 
@@ -48,7 +48,7 @@ docker compose up --build
    ```bash
    python ml_pipeline/train_csic.py
    ```
-   This trains the Isolation Forest, tabular ranker, and autoencoder on `ml_pipeline/datasets/response_diff_v1.csv` (686 real baseline/probe response pairs), and the response-body LSTM on `ml_pipeline/datasets/response_bodies_v1.csv` (130 real captured response bodies from public test services, a ground-truth app, and VAmPI; see `ml_pipeline/build_response_body_dataset.py`). The legacy `training/` scripts target the older CSIC-2010 pipeline and are not used by the shipped models.
+   This trains the Isolation Forest and tabular ranker on `ml_pipeline/datasets/response_diff_v1.csv` (686 real baseline/probe response pairs), and the response-body LSTM on `ml_pipeline/datasets/response_bodies_v1.csv` (130 real captured response bodies from public test services, a ground-truth app, and VAmPI; see `ml_pipeline/build_response_body_dataset.py`). The legacy `training/` scripts target the older CSIC-2010 pipeline and are not used by the shipped models.
 
 4. **Launch Application**:
    - **CLI Inspection Scan**:
@@ -64,7 +64,7 @@ docker compose up --build
 
 ## Dataset Instructions
 
-- **Live model dataset**: `ml_pipeline/datasets/response_diff_v1.csv` — 686 (baseline, probe) response pairs (434 benign, 252 anomalous), built by `ml_pipeline/build_response_dataset.py` from live benign traffic (httpbin.org, example.com, postman-echo.com) plus locally collected safe-echo responses. This is what the shipped Isolation Forest, tabular ranker, and autoencoder are trained on.
+- **Live model dataset**: `ml_pipeline/datasets/response_diff_v1.csv` — 686 (baseline, probe) response pairs (434 benign, 252 anomalous), built by `ml_pipeline/build_response_dataset.py` from live benign traffic (httpbin.org, example.com, postman-echo.com) plus locally collected safe-echo responses. This is what the shipped Isolation Forest and tabular ranker are trained on.
 - **Legacy**: the HTTP CSIC 2010 files under `datasets/raw/csic_2010/` belong to the older training pipeline and are **not** used by the shipped models.
 
 ---

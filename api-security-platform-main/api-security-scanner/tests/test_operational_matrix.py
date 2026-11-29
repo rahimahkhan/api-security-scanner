@@ -73,7 +73,7 @@ def test_proof_confirmed_vs_model_suspected_distinction():
 
     # Risk score calculation
     ml_res = {"is_anomaly": True, "anomaly_score": 0.85, "points": 25.0}
-    dl_res = {"is_suspicious": True, "lstm_score": 15.0, "autoencoder_score": 10.0, "points": 25.0}
+    dl_res = {"is_suspicious": True, "lstm_score": 15.0, "points": 25.0}
     scored = risk_scorer.calculate_risk(
         signature_result=sig_res,
         ml_result=ml_res,
@@ -133,7 +133,6 @@ def test_report_exporters_end_to_end(tmp_path):
             "signature_triggered": "syntax error near OR",
             "ml_score": 25.0,
             "lstm_score": 15.0,
-            "autoencoder_score": 10.0,
             "recommendation": "Use parameterized prepared statements.",
             "response_status": 500,
             "response_size": 250,

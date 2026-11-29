@@ -704,12 +704,11 @@ def finding_detail(finding_id):
             finding = None
     if finding:
         current_app.logger.info(
-            "Finding %s scores: risk_score=%r, ml_score=%r, lstm_score=%r, autoencoder_score=%r",
+            "Finding %s scores: risk_score=%r, ml_score=%r, lstm_score=%r",
             finding.id,
             finding.risk_score,
             finding.ml_score,
             finding.lstm_score,
-            finding.autoencoder_score,
         )
     return render_template(
         "report.html",
@@ -755,7 +754,6 @@ def export_report(session_id):
             "signature_triggered": f.signature_triggered,
             "ml_score": f.ml_score,
             "lstm_score": f.lstm_score,
-            "autoencoder_score": f.autoencoder_score,
             "recommendation": f.recommendation,
             "response_status": f.response_status,
             "response_size": f.response_size,
@@ -1159,7 +1157,6 @@ def api_get_session(session_id):
             "signature_triggered": f.signature_triggered,
             "ml_score": f.ml_score,
             "lstm_score": f.lstm_score,
-            "autoencoder_score": f.autoencoder_score,
             "recommendation": f.recommendation,
             "response_status": f.response_status,
             "response_size": f.response_size,

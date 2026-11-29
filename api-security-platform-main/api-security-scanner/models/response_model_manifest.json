@@ -26,9 +26,6 @@
     "feature_scaler": "feature_scaler.pkl",
     "iforest_calibration": "iforest_calibration.json",
     "tabular_ranker": "tabular_ranker.pkl",
-    "autoencoder": "autoencoder.pt",
-    "autoencoder_scaler": "autoencoder_scaler.pkl",
-    "autoencoder_threshold": "autoencoder_threshold.txt",
     "response_lstm": "response_lstm.pt",
     "response_char_vocab": "response_char_vocab.json"
   },

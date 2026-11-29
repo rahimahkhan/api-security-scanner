@@ -98,7 +98,7 @@ class PDFReportGenerator:
         exec_summary_text = (
             f"This inspection report summarizes telemetry security findings for <b>{session_data.get('target_url')}</b>. "
             f"The scanner evaluated target endpoints across three independent detection layers: "
-            f"Layer 1 (Signature Rules), Layer 2 (Isolation Forest ML Anomaly), and Layer 3 (PyTorch LSTM + Autoencoder DL). "
+            f"Layer 1 (Signature Rules), Layer 2 (Isolation Forest ML Anomaly), and Layer 3 (PyTorch LSTM DL). "
             f"Overall risk severity is assessed as <b>{session_data.get('overall_severity')}</b> with a composite score of <b>{session_data.get('overall_risk_score')}/100</b>."
         )
         story.append(Paragraph(exec_summary_text, body_style))
@@ -162,7 +162,7 @@ class PDFReportGenerator:
         methodology_text = (
             "1. <b>Layer 1 (Signature Engine):</b> Performs deterministic regex matching on URLs, parameters, headers, and responses.<br/>"
             "2. <b>Layer 2 (Machine Learning):</b> Analyzes the defined HTTP telemetry feature schema (17 features) using an Isolation Forest model trained on HTTP CSIC datasets.<br/>"
-            "3. <b>Layer 3 (Deep Learning):</b> Combines character-level LSTM sequence classification with PyTorch Autoencoder feature reconstruction error benchmarking."
+            "3. <b>Layer 3 (Deep Learning):</b> Character-level LSTM sequence classification of target response bodies."
         )
         story.append(Paragraph(methodology_text, body_style))
 

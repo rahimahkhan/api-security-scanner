@@ -373,3 +373,48 @@ report's limitations and in SRS §8.1.
   numbers would no longer be comparable without re-scans. It can be
   added after the held-out runs plan is settled, if the supervisor
   wants it.
+
+### 12.3 The Layer 3 autoencoder was removed (2026-11-29)
+
+Evidence — retrain v4 (`evaluation/retrain-v4.md`), run on the
+frozen 5-app dataset (1164 pairs, 25 positives, 24 effective;
+card v4): the autoencoder scored PR-AUC 0.026 against chance
+~0.021 within Suspected (n=212, 4 positives) and 0.026 pooled —
+near chance in every block. The retrain script's verdict was
+remove, and the frozen protocol mandates removal for a model at
+chance.
+
+Decision: remove the autoencoder ONLY. The LSTM is held — it is
+exactly at chance too, but removing it was not part of the frozen
+plan, and deciding it after seeing the result would be a new rule
+made mid-run. It already has weight 0, so keeping it costs nothing
+in accuracy. It is written as "evaluated under the frozen
+protocol, not adopted, weight 0" — a clean negative result for the
+ML objective. It is revisited after the held-out runs, and removed
+then with its own note if still wanted. The Random Forest is NOT
+integrated and is NOT described as the winner: within Suspected it
+scored 0.758 against a baseline of 0.031, measured on 4 positives,
+with wide confidence intervals — a promising signal, not a result.
+Pooled, the signature points (0.812) and the scanner verdict
+(0.727) beat both retrained models, so the rule-based layer is
+still the strongest. No thresholds were tuned and no features added
+to rescue the RF — that would break the frozen protocol.
+
+What was removed: the model itself (`detection/deep_learning.py`
+loaders, `_ae_error`, the `autoencoder_*` score keys), the
+risk-scorer branch (`ae_points`, `MAX_AE_POINTS`;
+`dl_is_suspicious` is now LSTM-only), the `autoencoder_score`
+column and parameters (database, dashboard, reports), the three
+model files (`models/autoencoder.pt`, `autoencoder_scaler.pkl`,
+`autoencoder_threshold.txt`), the trainer step
+(`ml_pipeline/train_csic.py` step 3), and the manifest and
+environment-check references. The LSTM, Isolation Forest and
+tabular ranker are untouched, and no retrained model was
+integrated. ML/DL layers remain advisory, weight 0.
+
+Verification: full test suite 378 passed, 0 failed (was 381; the
+3 removed tests were autoencoder-only). Live smoke scan of the
+toy ground-truth app after the removal (local session 416):
+all 3 planted vulns Confirmed at 70 — XSS HIGH, SQL_Injection
+CRITICAL, Open_Redirect MEDIUM — so the scanner's detection is
+unchanged by the removal.

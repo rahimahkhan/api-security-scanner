@@ -3,9 +3,6 @@
     "tabular_ranker": "tabular_ranker.pkl",
     "isolation_forest": "isolation_forest.pkl",
     "feature_scaler": "feature_scaler.pkl",
-    "autoencoder": "autoencoder.pt",
-    "autoencoder_scaler": "autoencoder_scaler.pkl",
-    "autoencoder_threshold": "autoencoder_threshold.txt",
     "response_lstm": "response_lstm.pt",
     "response_char_vocab": "response_char_vocab.json"
   },

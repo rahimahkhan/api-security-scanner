@@ -349,7 +349,6 @@ def save_finding(
     signature_triggered: str = "",
     ml_score: float = 0.0,
     lstm_score: float = 0.0,
-    autoencoder_score: float = 0.0,
     recommendation: str = "",
     request_payload: str = "",
     response_status: int = 200,
@@ -370,7 +369,6 @@ def save_finding(
             signature_triggered=signature_triggered,
             ml_score=ml_score,
             lstm_score=lstm_score,
-            autoencoder_score=autoencoder_score,
             recommendation=recommendation,
             request_payload=request_payload,
             response_status=response_status,
@@ -520,7 +518,6 @@ if __name__ == "__main__":
         signature_triggered="1=1",
         ml_score=20.0,
         lstm_score=15.0,
-        autoencoder_score=10.0,
         recommendation="Sanitize query parameters using prepared statements."
     )
 

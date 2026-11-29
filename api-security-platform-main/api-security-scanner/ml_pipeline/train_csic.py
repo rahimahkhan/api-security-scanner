@@ -11,9 +11,12 @@ Artifacts written to the models directory:
       training decision_function values; anchors the anomaly-score sigmoid
       at the model's own contamination quantile (see detection/ml_model.py)
   tabular_ranker.pkl      — calibrated LogisticRegression, benign=0 / anomalous=1
-  autoencoder.pt / autoencoder_scaler.pkl / autoencoder_threshold.txt
   response_lstm.pt / response_char_vocab.json — response-body LSTM trained
       on real captured response bodies (see train_response_lstm.py)
+
+Note: the feature autoencoder step was removed 2026-11-29 with the
+autoencoder itself (retrain-v4 measured it near chance); this trainer
+now trains the Isolation Forest, tabular ranker and LSTM only.
 
 Run:  python ml_pipeline/train_csic.py [--data PATH] [--output DIR]
 """
@@ -26,14 +29,11 @@ from typing import List, Tuple
 import joblib
 import numpy as np
 import pandas as pd
-import torch
-import torch.nn as nn
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import IsolationForest
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from torch.utils.data import DataLoader, TensorDataset
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
@@ -41,12 +41,11 @@ sys.path.insert(0, str(ROOT_DIR))
 from config.settings import MODELS_DIR
 from ml_pipeline.feature_extractor import FEATURE_KEYS, SCHEMA_VERSION
 from ml_pipeline.train_response_lstm import train_response_lstm
-from detection.models import FeatureAutoencoder
 
 DEFAULT_DATA = ROOT_DIR / "ml_pipeline" / "datasets" / "response_diff_v1.csv"
 
 
-def train_pipeline(data_path: Path, output_dir: Path, ae_epochs: int = 200, lstm_epochs: int = 200):
+def train_pipeline(data_path: Path, output_dir: Path, lstm_epochs: int = 200):
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if not data_path.exists():
@@ -101,37 +100,7 @@ def train_pipeline(data_path: Path, output_dir: Path, ae_epochs: int = 200, lstm
     ranker.fit(x, y)
     joblib.dump({"model": ranker, "feature_keys": FEATURE_KEYS}, output_dir / "tabular_ranker.pkl")
 
-    # 3. Feature autoencoder on benign rows
-    print(f"[+] Training feature autoencoder ({ae_epochs} epochs)...")
-    ae_scaler = StandardScaler()
-    ae_train = ae_scaler.fit_transform(benign)
-    # Bottleneck 8 + 200 epochs: verified to converge (mean benign recon.
-    # error ~0.006). The old 6/30 underfit and scored every probe as anomalous.
-    autoencoder = FeatureAutoencoder(input_dim=len(FEATURE_KEYS), bottleneck_dim=8)
-    optimizer = torch.optim.Adam(autoencoder.parameters(), lr=0.005)
-    criterion = nn.MSELoss()
-    loader = DataLoader(TensorDataset(torch.tensor(ae_train, dtype=torch.float32)),
-                        batch_size=32, shuffle=True)
-    autoencoder.train()
-    for _epoch in range(ae_epochs):
-        for (batch_x,) in loader:
-            optimizer.zero_grad()
-            loss = criterion(autoencoder(batch_x), batch_x)
-            loss.backward()
-            optimizer.step()
-    autoencoder.eval()
-    with torch.no_grad():
-        errors = torch.mean(
-            (torch.tensor(ae_train, dtype=torch.float32) - autoencoder(torch.tensor(ae_train, dtype=torch.float32))) ** 2,
-            dim=1,
-        ).numpy()
-    threshold = float(np.percentile(errors, 95))
-    torch.save(autoencoder.state_dict(), output_dir / "autoencoder.pt")
-    joblib.dump(ae_scaler, output_dir / "autoencoder_scaler.pkl")
-    (output_dir / "autoencoder_threshold.txt").write_text(f"{threshold:.6f}\n")
-    print(f"    autoencoder 95th-percentile threshold: {threshold:.6f}")
-
-    # 4. Response-body LSTM — trained on real captured response bodies
+    # 3. Response-body LSTM — trained on real captured response bodies
     # (ml_pipeline/datasets/response_bodies_v1.csv) by the dedicated trainer.
     print(f"[+] Training response-body LSTM ({lstm_epochs} epochs)...")
     lstm_metrics = train_response_lstm(output_dir, lstm_epochs)
@@ -149,9 +118,6 @@ def train_pipeline(data_path: Path, output_dir: Path, ae_epochs: int = 200, lstm
             "feature_scaler": "feature_scaler.pkl",
             "iforest_calibration": "iforest_calibration.json",
             "tabular_ranker": "tabular_ranker.pkl",
-            "autoencoder": "autoencoder.pt",
-            "autoencoder_scaler": "autoencoder_scaler.pkl",
-            "autoencoder_threshold": "autoencoder_threshold.txt",
             "response_lstm": "response_lstm.pt",
             "response_char_vocab": "response_char_vocab.json",
         },
@@ -164,10 +130,9 @@ def main():
     parser = argparse.ArgumentParser(description="Train response-differential ML/DL models.")
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--output", type=Path, default=Path(MODELS_DIR))
-    parser.add_argument("--ae-epochs", type=int, default=30)
     parser.add_argument("--lstm-epochs", type=int, default=200)
     args = parser.parse_args()
-    train_pipeline(args.data, args.output, args.ae_epochs, args.lstm_epochs)
+    train_pipeline(args.data, args.output, args.lstm_epochs)
 
 
 if __name__ == "__main__":

@@ -2,19 +2,18 @@
 
 The model architectures used at serving time live here, next to the
 detector that loads them (detection/deep_learning.py). They used to live
-in training/train_lstm.py and training/train_autoencoder.py, alongside
-the retired CSIC training scripts — which made training/ look like dead
-code and invited deleting the live classes with it. The training entry
-points that used these classes now live in ml_pipeline/:
+in training/train_lstm.py, alongside the retired CSIC training scripts
+— which made training/ look like dead code and invited deleting the live
+classes with it. The training entry points that used these classes now
+live in ml_pipeline/:
   - response-body LSTM: ml_pipeline/train_response_lstm.py (200 epochs,
     trained on real response bodies, never on payload text)
-  - feature autoencoder: ml_pipeline/train_csic.py train_pipeline()
-    (200 epochs, bottleneck 8)
 
 The payload-text LSTM trainer is retired (its train function raised
-SystemExit); the CSIC autoencoder trainer (20 epochs on features.csv)
-is superseded by train_pipeline. Only the architectures and the
-encoding helpers are kept here.
+SystemExit). Only the architectures and the encoding helpers are kept
+here. (The Layer 3 reconstruction-error model was removed 2026-11-29;
+its class lived here too, and its training step was removed from
+ml_pipeline/train_csic.py the same day.)
 """
 from typing import Dict, List
 
@@ -48,50 +47,3 @@ def build_char_vocab(payload_texts: List[str]) -> Dict[str, int]:
 
 def encode_text(text: str, vocab: Dict[str, int]) -> List[int]:
     return [vocab.get(char, vocab["<UNK>"]) for char in text]
-
-
-# The 17 runtime features the autoencoder reconstructs (schema
-# runtime-http-17-v1). The class takes input_dim; this list documents what
-# those 17 inputs are.
-FEATURE_COLUMNS = [
-    "encoded_method",
-    "path_depth",
-    "url_length",
-    "query_param_count",
-    "query_string_length",
-    "payload_length",
-    "payload_entropy",
-    "special_char_count",
-    "header_count",
-    "auth_header_present",
-    "status_code",
-    "response_size",
-    "keyword_risk_score",
-    "param_name_risk",
-    "url_encoded_ratio",
-    "payload_digit_ratio",
-    "has_sql_structure",
-]
-
-
-class FeatureAutoencoder(nn.Module):
-    def __init__(self, input_dim: int = 17, bottleneck_dim: int = 6):
-        super(FeatureAutoencoder, self).__init__()
-        # Encoder: 17 -> 10 -> 6
-        self.encoder = nn.Sequential(
-            nn.Linear(input_dim, 10),
-            nn.ReLU(),
-            nn.Linear(10, bottleneck_dim),
-            nn.ReLU(),
-        )
-        # Decoder: 6 -> 10 -> 17
-        self.decoder = nn.Sequential(
-            nn.Linear(bottleneck_dim, 10),
-            nn.ReLU(),
-            nn.Linear(10, input_dim),
-        )
-
-    def forward(self, x):
-        encoded = self.encoder(x)
-        decoded = self.decoder(encoded)
-        return decoded

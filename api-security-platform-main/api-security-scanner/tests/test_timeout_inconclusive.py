@@ -84,8 +84,8 @@ def test_risk_scorer_gates_timeout_to_zero():
     sig = {"matched": False, "has_proof": False, "is_vulnerable": False,
            "points": 0, "finding_status": "UNREACHABLE / NETWORK_DROPPED"}
     ml = {"is_anomaly": True, "points": 8.5}
-    dl = {"lstm_points": 15.0, "autoencoder_points": 20.0,
-          "total_layer3_points": 35.0}
+    dl = {"lstm_points": 15.0,
+          "total_layer3_points": 15.0}
     out = RiskScorer().calculate_risk(
         sig, ml, dl, "http://t/", "GET",
         telemetry_data={"status_code": 408, "response_size": 0,
@@ -104,7 +104,7 @@ def test_pipeline_save_condition_rejects_timeout_probe():
     sig = SignatureDetector().analyze(_timeout_req(),
                                      baseline_telemetry=_dead_baseline())
     out = RiskScorer().calculate_risk(
-        sig, {"points": 0}, {"lstm_points": 0, "autoencoder_points": 0},
+        sig, {"points": 0}, {"lstm_points": 0},
         "http://t/", "GET",
         telemetry_data={"status_code": 408, "response_size": 0,
                         "response_time": 31.2},

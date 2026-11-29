@@ -147,7 +147,6 @@ class Finding(Base):
     signature_triggered = Column(String(255), default="")
     ml_score = Column(Float, default=0.0)
     lstm_score = Column(Float, default=0.0)
-    autoencoder_score = Column(Float, default=0.0)
     recommendation = Column(Text, nullable=True)
     timestamp = Column(DateTime, default=datetime.utcnow)
     
