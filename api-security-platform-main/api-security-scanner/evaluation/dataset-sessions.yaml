@@ -22,7 +22,7 @@
 # were labeled on the same tip as their scanner code (7280ad22 / 15daf751 /
 # 0597b78c).
 
-version: v1
+version: v2
 sessions:
   - id: 3
     app: fastapi
