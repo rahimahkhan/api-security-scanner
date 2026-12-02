@@ -24,6 +24,7 @@ from database.db import (
     get_finding_by_id, delete_session, delete_user, get_user_by_id,
     get_user_by_username, get_user_by_firebase_uid,
     get_or_create_firebase_user, update_user_name,
+    register_session_write_hook,
 )
 from database.models import parse_skipped_endpoints
 from dashboard.auth_validators import (
@@ -290,9 +291,13 @@ def _cached_sidebar_globals(user_id, username=None):
     hit = _globals_cache.get(key)
     if hit and now - hit[0] < _GLOBALS_CACHE_TTL_SECONDS:
         return hit[1], hit[2]
-    recent = get_all_sessions(user_id)[:5]
+    # One bounded fetch serves both the recent list (5) and the alerts
+    # build (10): previously this fetched ALL sessions twice (here and
+    # again inside _build_alerts) on every cache miss.
+    latest = get_all_sessions(user_id, limit=10)
+    recent = latest[:5]
     try:
-        alert_count = len(_build_alerts(user_id))
+        alert_count = len(_build_alerts(user_id, sessions=latest))
     except Exception:
         alert_count = 0
     _globals_cache[key] = (now, recent, alert_count)
@@ -348,6 +353,14 @@ def _invalidate_session_payload(session_id):
         _session_payload_cache.pop(k, None)
 
 
+# Write-invalidation (CI flake fix, 2026-12-03): every session-row write
+# through database.db (progress update, completion, failure — from the
+# scan worker thread or a route) drops this session's cached payload, so
+# the next poll re-reads fresh state instead of serving up to 4 s of
+# pre-write data. The cache still absorbs the polls BETWEEN writes.
+register_session_write_hook(_invalidate_session_payload)
+
+
 @dashboard_bp.context_processor
 def inject_globals():
     user_id = get_current_user_id()
@@ -369,7 +382,28 @@ def inject_globals():
     )
 
 
-def _build_alerts(user_id):
+def _session_finding_stats(session_obj):
+    """Denormalized finding aggregates stored on the session at completion
+    (data-usage pass, 2026-12-03): {"summary", "severity_counts",
+    "critical_vuln", "critical_any"}.
+
+    Returns None for sessions completed before the pass (or still
+    running) — callers then fall back to streaming the findings, which
+    yields identical numbers.
+    """
+    raw = getattr(session_obj, "finding_stats", None)
+    if not raw:
+        return None
+    try:
+        stats = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(stats, dict) or "summary" not in stats:
+        return None
+    return stats
+
+
+def _build_alerts(user_id, sessions=None):
     """Alert items derived from the user's recent scan sessions.
 
     Each alert: id, kind (badge class), label, message, when, url, action.
@@ -378,7 +412,9 @@ def _build_alerts(user_id):
     alerts = []
     if user_id is None and is_auth_enabled():
         return []
-    sessions = get_all_sessions(user_id)[:10]
+    if sessions is None:
+        sessions = get_all_sessions(user_id, limit=10)
+    sessions = sessions[:10]
     for s in sessions:
         when = s.scan_start_time.strftime("%Y-%m-%d %H:%M") if s.scan_start_time else ""
         target = s.target_url
@@ -391,9 +427,13 @@ def _build_alerts(user_id):
         elif (s.status or "complete") == "running":
             continue  # a running scan is progress, not an alert
         else:
-            critical = sum(
-                1 for f in get_session_findings(s.id) if severity_key(f.severity) == "Critical"
-            )
+            stats = _session_finding_stats(s)
+            if stats is not None:
+                critical = stats.get("critical_any", 0)
+            else:
+                critical = sum(
+                    1 for f in get_session_findings(s.id) if severity_key(f.severity) == "Critical"
+                )
             if critical:
                 alerts.append({
                     "id": f"critical-{s.id}", "kind": "critical", "label": "Critical",
@@ -806,9 +846,12 @@ def history():
                     if s.scan_start_time and s.scan_start_time >= cutoff]
     rows = []
     for s in sessions:
+        stats = _session_finding_stats(s)
         rows.append({
             "session": s,
-            "summary": summarize_findings(
+            # Stored aggregate when present (identical numbers, zero
+            # finding reads); legacy/running sessions stream as before.
+            "summary": stats["summary"] if stats is not None else summarize_findings(
                 _finding_dicts(get_session_findings(s.id), s.target_url)),
         })
     return render_template("history.html", rows=rows,
@@ -1002,17 +1045,29 @@ def dashboard():
     avg_score = round(sum(s.overall_risk_score for s in scored) / len(scored), 1) if scored else 0
     last = sessions[0].scan_start_time if sessions and sessions[0].scan_start_time else None
 
-    recent_ids = [s.id for s in sessions[:10]]
-    recent_findings = []
-    for _sid in recent_ids:
-        recent_findings.extend(get_session_findings(_sid))
-    critical_findings = sum(
-        1 for f in recent_findings
-        if severity_key(f.severity) == "Critical" and (f.finding_status or "Informational") in VULN_STATUSES)
+    # Headline stats come from the per-session aggregates stored at
+    # completion (data-usage pass): no findings are streamed just to
+    # count them. Sessions without stored stats fall back to one stream
+    # each, and those findings are reused for Top Endpoints below
+    # (previously the first five sessions were streamed twice).
+    critical_findings = 0
     severity_counts = {"Low": 0, "Medium": 0, "High": 0, "Critical": 0}
-    for f in recent_findings:
-        sev = severity_key(f.severity)
-        severity_counts[sev] = severity_counts.get(sev, 0) + 1
+    _findings_by_session = {}
+    for s in sessions[:10]:
+        stats = _session_finding_stats(s)
+        if stats is not None:
+            critical_findings += stats.get("critical_vuln", 0) or 0
+            for _k, _v in (stats.get("severity_counts") or {}).items():
+                severity_counts[_k] = severity_counts.get(_k, 0) + (_v or 0)
+            continue
+        _fs = get_session_findings(s.id)
+        _findings_by_session[s.id] = _fs
+        critical_findings += sum(
+            1 for f in _fs
+            if severity_key(f.severity) == "Critical" and (f.finding_status or "Informational") in VULN_STATUSES)
+        for f in _fs:
+            sev = severity_key(f.severity)
+            severity_counts[sev] = severity_counts.get(sev, 0) + 1
 
     trend = [s for s in sessions[:10] if s.scan_start_time][::-1]
     risk_over_time = {
@@ -1022,7 +1077,10 @@ def dashboard():
 
     top_endpoints = []
     for s in sessions[:5]:
-        top_endpoints.extend(_finding_dicts(get_session_findings(s.id), s.target_url))
+        _fs = _findings_by_session.get(s.id)
+        if _fs is None:
+            _fs = get_session_findings(s.id)
+        top_endpoints.extend(_finding_dicts(_fs, s.target_url))
     top_endpoints = group_findings(top_endpoints)["groups"][:5]
 
     return render_template(
