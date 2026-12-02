@@ -845,7 +845,19 @@ class SignatureDetector:
                 # from the baseline (e.g. baseline 401 vs probe 200 with
                 # data). Without a differential the endpoint is public by
                 # default, not vulnerable.
-                if (resp_status in [200, 201] and differential_signal and (has_sensitive_data or not auth_hdr or is_jwt_alg_none)):
+                # ONLINE-RETEST 2026-12-03: the old condition also Confirmed
+                # on (no auth header) or (alg=none token presented) with
+                # nothing but a size-delta differential. On a real login
+                # form (demo.testfire.net /doLogin) the forged-token probe
+                # simply produced a slightly larger FAILURE page — no data
+                # was unlocked — yet the scanner Confirmed an auth bypass
+                # that manual testing could not reproduce with any payload.
+                # Confirmed now requires the one thing that is actually
+                # proof: sensitive data in the probe response. A token that
+                # is merely accepted (200, no sensitive data) is a Suspected
+                # lead, matching the F3 doctrine (Confirm only when the
+                # forged token returns data the baseline could not see).
+                if (resp_status in [200, 201] and differential_signal and has_sensitive_data):
                     matched = True
                     has_proof = True
                     finding_status = "Confirmed"
@@ -858,7 +870,12 @@ class SignatureDetector:
                     finding_status = "Suspected"
                     confidence = "Low"
                     points = 10
-                    proof_of_concept = "Unverified auth parameter payload"
+                    if is_jwt_alg_none and resp_status in [200, 201]:
+                        proof_of_concept = ("Unsigned (alg=none) token was not rejected, "
+                                            "but no sensitive data was returned relative "
+                                            "to the baseline; access not proven")
+                    else:
+                        proof_of_concept = "Unverified auth parameter payload"
 
             elif candidate_category == "BOLA_IDOR":
                 if telemetry_data.get("cross_identity_probe") and resp_status in [200, 204]:
