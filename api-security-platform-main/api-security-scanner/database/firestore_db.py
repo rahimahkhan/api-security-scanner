@@ -261,6 +261,7 @@ def save_finding(
     response_size: int = 0,
     response_time: float = 0.0,
     proof_detail=None,
+    parameter: str = "",
 ):
     db = _fs()
     # Denormalize the endpoint's url/method onto the finding (no JOINs in Firestore).
@@ -286,6 +287,7 @@ def save_finding(
         "signature_score": float(signature_score or 0.0),
         "recommendation": recommendation,
         "request_payload": request_payload,
+        "parameter": parameter or "",
         "response_status": response_status,
         "response_size": response_size,
         "response_time": response_time,

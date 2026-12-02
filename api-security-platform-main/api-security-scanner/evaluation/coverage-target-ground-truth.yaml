@@ -1,0 +1,62 @@
+# Ground truth for the third local lab target (tools/coverage_target.py,
+# port 8767), written from the app's source before labeling any data.
+# Fills the check classes the first two targets do not cover.
+# Vulnerable: /graphql (introspection), /xml (XXE), /api/data (CORS
+# reflection + credentials), /auth/protected (any token accepted),
+# /auth/jwt_admin (unsigned JWT trusted), /redirect (open redirect).
+# /auth/login is the documented design-limit reference: user enumeration
+# + no rate limiting, which the scanner does not probe for (see
+# METHODOLOGY notes in the accuracy-loop report).
+items:
+  - id: COV-01
+    template: /graphql
+    category: GraphQL_Introspection
+    how_verified: "coverage_target.py graphql(): __schema query returns the full schema object"
+    date: "2026-12-02"
+  - id: COV-02
+    template: /xml
+    category: XXE
+    how_verified: "coverage_target.py xml(): DOCTYPE with a file:///etc/passwd SYSTEM entity returns the passwd content in application/xml"
+    date: "2026-12-02"
+  - id: COV-03
+    template: /api/data
+    category: CORS_Misconfiguration
+    how_verified: "coverage_target.py data(): the request Origin is reflected into Access-Control-Allow-Origin with Access-Control-Allow-Credentials: true"
+    date: "2026-12-02"
+  - id: COV-04
+    template: /auth/protected
+    category: Auth_Weakness
+    how_verified: "coverage_target.py protected(): any Authorization header (incl. Bearer null) returns the protected resource; no header returns 401"
+    date: "2026-12-02"
+  - id: COV-05
+    template: /auth/jwt_admin
+    category: Auth_Weakness
+    parameter: Authorization
+    how_verified: "coverage_target.py _jwt_admin(verify=False): an unsigned alg=none JWT with role=admin returns the admin resource; signature never checked"
+    date: "2026-12-02"
+  - id: COV-06
+    template: /redirect
+    parameter: url
+    category: Open_Redirect
+    how_verified: "coverage_target.py redirect_vuln(): 302 Location is the raw url parameter, any absolute target honored"
+    date: "2026-12-02"
+
+# Safe twins — probes here are deliberate negatives; a Confirmed finding
+# on any of these is a false positive by construction.
+safe_twins:
+  - template: /graphql_safe
+    note: "introspection refused with 400; normal queries still work"
+  - template: /xml_safe
+    note: "DOCTYPE refused with 400"
+  - template: /api/data_safe
+    note: "fixed allowlisted ACAO, Origin never reflected, Vary: Origin set"
+  - template: /auth/protected_safe
+    note: "only the real bearer token is accepted; Bearer null gets 401"
+  - template: /auth/jwt_admin_safe
+    note: "HS256 signature verified; alg=none and wrong-secret tokens get 401"
+  - template: /redirect_safe
+    note: "only relative redirect targets honored; absolute targets get 400"
+  - template: /user_safe
+    note: "exact-match parameterized lookup; injection text is just an unknown id (404)"
+  - template: /health
+    note: "clean JSON, no findings expected"

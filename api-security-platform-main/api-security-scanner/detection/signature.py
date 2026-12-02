@@ -1,4 +1,6 @@
+import base64
 import difflib
+import json
 import os
 import re
 import sys
@@ -236,6 +238,29 @@ class SignatureDetector:
         return not re.search(pattern, baseline_body or "")
 
     @staticmethod
+    def _jwt_alg_is_none(auth_header: str) -> bool:
+        """True when the Authorization header carries a JWT whose header
+        segment decodes to alg=none (an unsigned token).
+
+        The wire form is base64url, so the payload-syntax rules can never
+        see the literal alg value — decode the header segment and read
+        the claim directly. Used both to categorise the forged-token
+        probe as Auth_Weakness and as proof context in its branch.
+        """
+        try:
+            value = str(auth_header or "")
+            if not value.lower().startswith("bearer "):
+                return False
+            parts = value.split(" ", 1)[1].strip().split(".")
+            if len(parts) < 2 or not parts[0]:
+                return False
+            segment = parts[0] + "=" * (-len(parts[0]) % 4)
+            header = json.loads(base64.urlsafe_b64decode(segment.encode()))
+            return str(header.get("alg", "")).lower() == "none"
+        except Exception:
+            return False
+
+    @staticmethod
     def _body_difference_ratio(baseline_body: str, response_body: str) -> float:
         baseline = (baseline_body or "").strip()
         current = (response_body or "").strip()
@@ -416,7 +441,13 @@ class SignatureDetector:
         candidate_category = None
         candidate_rule = ""
         auth_header_val = telemetry_data.get("request_headers", {}).get("Authorization", "")
+        jwt_alg_none = self._jwt_alg_is_none(auth_header_val)
         combined_probe_text = f"{target_string} {auth_header_val}"
+        if jwt_alg_none:
+            # Surface the decoded claim so the Auth_Weakness syntax rule
+            # (alg: "none") can categorise the forged-token probe — the
+            # base64 wire form alone never matches it.
+            combined_probe_text += ' alg: "none"'
 
         expected_category = telemetry_data.get("attack_category")
         if telemetry_data.get("cross_identity_probe"):
@@ -629,14 +660,40 @@ class SignatureDetector:
                             proof_of_concept += f"; time-based proof rejected: {time_gate['reason']}"
 
             elif candidate_category == "GraphQL_Introspection":
-                matched_graphql = bool(re.search(r'(?i)"__schema"|"queryType"|"__typename"', resp_body))
-                if matched_graphql and resp_status in {200, 400} and resp_size > 0:
+                # Grading revised by the 2026-12-03 accuracy loop (manual
+                # pentest vs tool on the coverage lab target). The old rule
+                # was inverted: an endpoint that SERVED its full schema was
+                # graded Informational (not a vulnerability), while a safe
+                # endpoint that REFUSED introspection was graded Suspected.
+                # Proof standard, same as every other category: the schema
+                # object itself in a 200 response to the introspection
+                # query is reproducible proof the schema is exposed.
+                schema_proof = (
+                    resp_status == 200 and resp_size > 0
+                    and '"__schema"' in resp_body and '"queryType"' in resp_body
+                )
+                refusal = (
+                    resp_status >= 400
+                    or bool(re.search(
+                        r'(?i)introspection[^"<]{0,60}(disabled|not allowed|forbidden|turned off)',
+                        resp_body))
+                    or ('"errors"' in resp_body and '"data"' not in resp_body)
+                )
+                if schema_proof:
                     matched = True
-                    has_proof = False
-                    finding_status = "Informational"
+                    has_proof = True
+                    finding_status = "Confirmed"
                     confidence = "High"
-                    points = 0
-                    proof_of_concept = "GraphQL introspection response exposed schema metadata"
+                    points = 40
+                    proof_of_concept = "GraphQL introspection returned the schema (__schema/queryType) to an unauthenticated introspection query"
+                elif refusal:
+                    # The control works: introspection was refused and no
+                    # schema data came back. Not a finding — fall through
+                    # to the passive checks with matched still False.
+                    matched = False
+                    attack_type = "None"
+                    pattern_matched = ""
+                    proof_of_concept = "GraphQL introspection refused; no schema data returned"
                 else:
                     matched = True
                     has_proof = False
@@ -781,7 +838,7 @@ class SignatureDetector:
 
             elif candidate_category == "Auth_Weakness":
                 auth_hdr = telemetry_data.get("request_headers", {}).get("Authorization", "")
-                is_jwt_alg_none = bool(re.search(r"(?i)alg\s*:\s*\"?none\"?", target_string))
+                is_jwt_alg_none = bool(re.search(r"(?i)alg\s*:\s*\"?none\"?", target_string)) or jwt_alg_none
                 has_sensitive_data = any(re.search(pat, resp_body, re.I) for pat in [r"\"email\":", r"\"password\":", r"\"admin\":", r"\"token\":"])
                 # AUDIT-3: a public endpoint returning 200 with no auth header
                 # is not proof of an auth weakness — the probe must differ
@@ -921,9 +978,45 @@ class SignatureDetector:
                     proof_of_concept = f"Sensitive credentials exposed in response: {sens_pat}"
                     break
 
-        # Passive CORS policy check. This is informational and never a confirmed exploit.
+        # CORS policy checks. Two grades:
+        # 1. Origin REFLECTION (active proof): the pipeline's CORS probe
+        #    sends an attacker-controlled Origin; if the response's
+        #    Access-Control-Allow-Origin echoes that exact origin back,
+        #    any website can read this API's responses cross-origin.
+        #    With credentials enabled that is a proven, reproducible
+        #    misconfiguration -> Confirmed. Without credentials it is
+        #    still a cross-origin read of unauthenticated data ->
+        #    Suspected (credential impact unproven). Added by the
+        #    2026-12-03 accuracy loop: the coverage lab target's
+        #    reflecting endpoint was missed entirely because no probe
+        #    ever sent an Origin and the passive check only knew "*".
+        # 2. Wildcard "*" with credentials (passive): informational and
+        #    never a confirmed exploit — browsers reject credentialed
+        #    reads from a wildcard policy, so exploitability is unproven.
         allow_origin = next((str(value).strip() for key, value in resp_headers.items() if str(key).lower() == "access-control-allow-origin"), "")
         allow_credentials = next((str(value).strip().lower() for key, value in resp_headers.items() if str(key).lower() == "access-control-allow-credentials"), "")
+        sent_origin = ""
+        for _hk, _hv in (telemetry_data.get("request_headers") or {}).items():
+            if str(_hk).lower() == "origin":
+                sent_origin = str(_hv).strip()
+                break
+        if not matched and sent_origin and allow_origin and allow_origin == sent_origin:
+            matched = True
+            attack_type = "CORS_Misconfiguration"
+            if allow_credentials == "true":
+                has_proof = True
+                pattern_matched = "Access-Control-Allow-Origin reflects the request Origin with credentials enabled"
+                finding_status = "Confirmed"
+                confidence = "High"
+                points = 30
+                proof_of_concept = f"Server reflected the probe Origin ({sent_origin}) in Access-Control-Allow-Origin with Access-Control-Allow-Credentials: true — any website can make credentialed cross-origin reads of this API"
+            else:
+                has_proof = False
+                pattern_matched = "Access-Control-Allow-Origin reflects the request Origin"
+                finding_status = "Suspected"
+                confidence = "Medium"
+                points = 15
+                proof_of_concept = f"Server reflected the probe Origin ({sent_origin}) in Access-Control-Allow-Origin — any website can read unauthenticated responses cross-origin; credentials not enabled, so credentialed impact unproven"
         if not matched and allow_origin == "*" and allow_credentials == "true":
             matched = True
             has_proof = False

@@ -20,7 +20,8 @@ class JSONReportExporter:
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def export(self, session_data: Dict[str, Any], endpoints: List[Dict[str, Any]],
-               findings: List[Dict[str, Any]], top_risks: List[Dict[str, Any]] = None) -> str:
+               findings: List[Dict[str, Any]], top_risks: List[Dict[str, Any]] = None,
+               endpoint_groups: List[Dict[str, Any]] = None) -> str:
         session_id = session_data.get("id", 1)
         file_path = self.output_dir / f"scan_report_{session_id}.json"
 
@@ -38,7 +39,12 @@ class JSONReportExporter:
                 "skipped_endpoints": session_data.get("skipped_endpoints", [])
             },
             "discovered_endpoints": endpoints,
+            # Canonical grouped view: ONE entry per endpoint, every attack
+            # nested inside it with its parameter-level instances. This is
+            # the same grouping the results page shows.
+            "endpoint_groups": endpoint_groups or [],
             "top_risks": top_risks or [],
+            # Raw per-probe findings, ungrouped (audit trail).
             "findings_detail": findings
         }
 

@@ -461,7 +461,12 @@ def test_graphql_endpoint_selects_introspection_probe_only():
     assert [item["type"] for item in selected] == ["GraphQL_Introspection", "Baseline_Inspection"]
 
 
-def test_graphql_introspection_is_informational_not_vulnerability():
+def test_graphql_introspection_schema_exposure_is_confirmed():
+    # REVISED 2026-12-03 (accuracy loop): this test previously pinned the
+    # opposite doctrine — a fully served schema graded Informational while
+    # a refusal graded Suspected. Manual pentesting of the coverage lab
+    # target showed the inversion plainly, so the doctrine changed: the
+    # schema object in a 200 response IS the reproducible proof.
     result = SignatureDetector().analyze(
         {
             "url": "https://example.test/graphql",
@@ -476,9 +481,9 @@ def test_graphql_introspection_is_informational_not_vulnerability():
         }
     )
     assert result["attack_type"] == "GraphQL_Introspection"
-    assert result["finding_status"] == "Informational"
-    assert result["is_vulnerable"] is False
-    assert result["points"] == 0
+    assert result["finding_status"] == "Confirmed"
+    assert result["is_vulnerable"] is True
+    assert result["points"] == 40
 
 
 def test_graphql_error_response_is_discovered_as_endpoint(monkeypatch):
@@ -505,7 +510,7 @@ def test_graphql_error_response_is_discovered_as_endpoint(monkeypatch):
     assert endpoints[0]["url"] == "https://example.test/graphql"
 
 
-def test_graphql_informational_finding_keeps_attack_type():
+def test_graphql_confirmed_finding_keeps_attack_type():
     from main import run_pipeline
     from database.models import Finding
 
@@ -524,7 +529,7 @@ def test_graphql_informational_finding_keeps_attack_type():
         }
     )
     assert result["attack_type"] == "GraphQL_Introspection"
-    assert result["finding_status"] == "Informational"
+    assert result["finding_status"] == "Confirmed"
 
 
 def test_read_only_safe_endpoint_filter_excludes_state_changes():
