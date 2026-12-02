@@ -37,16 +37,49 @@ from dashboard.results_grouping import (
 )
 from dashboard.vuln_guide_content import GUIDE_CHECKS, get_check
 from dashboard import assistant as assistant_engine
-from core.discovery import EndpointDiscovery
-from core.request_engine import RequestEngine
-from core.response_parser import ResponseParser
 from core.rate_limit import rate_limited, scan_limit, assistant_limit
-from detection.signature import SignatureDetector
-from detection.ml_model import MLAnomalyDetector
-from detection.deep_learning import DeepLearningDetector
-from detection.risk_scorer import RiskScorer
-from main import run_pipeline, validate_target_url
 from core.concurrency import request_stop
+
+
+def __getattr__(name):
+    """Lazy heavy imports (PEP 562).
+
+    The scan pipeline (main -> detectors -> torch/joblib) used to be imported
+    at blueprint import time, so EVERY app boot — and therefore every page
+    view after a restart — paid seconds of torch import and hundreds of MB
+    before the first response. The web layer only needs these inside the
+    background scan worker and the target-validation calls, so resolve them
+    on first use instead. Module-level __getattr__ also preserves the old
+    contract for tests: monkeypatching dashboard.routes.run_pipeline sets
+    the name in the module dict and shadows this hook.
+    """
+    if name == "run_pipeline":
+        from main import run_pipeline
+        globals()["run_pipeline"] = run_pipeline
+        return run_pipeline
+    if name == "validate_target_url":
+        from core.target_validation import validate_target_url
+        globals()["validate_target_url"] = validate_target_url
+        return validate_target_url
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _get_run_pipeline():
+    """Internal resolver (module __getattr__ does not serve in-module
+    global lookups). Honors a monkeypatched module attribute first."""
+    fn = globals().get("run_pipeline")
+    if fn is None:
+        from main import run_pipeline as fn
+        globals()["run_pipeline"] = fn
+    return fn
+
+
+def _get_validate_target_url():
+    fn = globals().get("validate_target_url")
+    if fn is None:
+        from core.target_validation import validate_target_url as fn
+        globals()["validate_target_url"] = fn
+    return fn
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
@@ -77,7 +110,7 @@ def _scan_worker(target_url: str, session_id: int, extra_headers=None) -> None:
     hb_thread = threading.Thread(target=_heartbeat, daemon=True, name=f"heartbeat-{session_id}")
     hb_thread.start()
     try:
-        run_pipeline(target_url, return_session_id=True, session_id=session_id,
+        _get_run_pipeline()(target_url, return_session_id=True, session_id=session_id,
                      extra_headers=extra_headers)
     except Exception as exc:  # never let the thread die silently
         logger.error(f"Background scan {session_id} crashed: {exc}")
@@ -113,6 +146,7 @@ def _launch_background_scan(target_url: str, user_id=None, extra_headers=None) -
     out during) a long scan.
     """
     session_obj = save_scan_session(target_url=target_url, status="running", user_id=user_id)
+    _invalidate_sidebar_globals(user_id)
     thread = threading.Thread(
         target=_scan_worker,
         args=(target_url, session_obj.id, extra_headers),
@@ -221,6 +255,50 @@ def login_required(f):
     return decorated_function
 
 
+# The context processor below runs on EVERY rendered page. For a logged-in
+# user it used to stream all of the user's sessions AND the findings of up
+# to 10 sessions (on Firestore: dozens of document reads) on every single
+# page view — the sidebar/alert data changes at most when a scan finishes,
+# so a short per-user TTL cache removes nearly all of that cost while the
+# sidebar stays at most ~15 s stale.
+import time as _time_module
+
+_globals_cache = {}
+_GLOBALS_CACHE_TTL_SECONDS = 15.0
+
+
+def _invalidate_sidebar_globals(user_id=None):
+    """Drop cached sidebar data (on login, scan launch, delete, cancel).
+
+    Without this, a short-TTL entry keyed by user id could outlive the
+    event that changes it — e.g. serve a previous (deleted) account's
+    zero-alert entry to a new account that reused the numeric id.
+    """
+    if user_id is None:
+        _globals_cache.clear()
+    else:
+        for k in [k for k in _globals_cache if k.startswith(f"{user_id}:")]:
+            _globals_cache.pop(k, None)
+
+
+def _cached_sidebar_globals(user_id, username=None):
+    # Keyed by id AND username: numeric ids can be reused after an account
+    # is deleted, and a bare-id key would then serve the previous owner's
+    # cached sidebar to the new account for up to the TTL.
+    key = f"{user_id}:{username or ''}"
+    now = _time_module.monotonic()
+    hit = _globals_cache.get(key)
+    if hit and now - hit[0] < _GLOBALS_CACHE_TTL_SECONDS:
+        return hit[1], hit[2]
+    recent = get_all_sessions(user_id)[:5]
+    try:
+        alert_count = len(_build_alerts(user_id))
+    except Exception:
+        alert_count = 0
+    _globals_cache[key] = (now, recent, alert_count)
+    return recent, alert_count
+
+
 @dashboard_bp.context_processor
 def inject_globals():
     user_id = get_current_user_id()
@@ -228,11 +306,8 @@ def inject_globals():
         recent = []  # logged out: never leak other users' scans in the sidebar
         alert_count = 0
     else:
-        recent = get_all_sessions(user_id)[:5]
-        try:
-            alert_count = len(_build_alerts(user_id))
-        except Exception:
-            alert_count = 0
+        recent, alert_count = _cached_sidebar_globals(
+            user_id, session.get("username"))
     authed = bool(session.get("user_id")) or not is_auth_enabled()
     return dict(
         recent_sessions=recent,
@@ -412,6 +487,7 @@ def firebase_session():
 
     session["user_id"] = user.id
     session["username"] = user.username
+    _invalidate_sidebar_globals(user.id)
     next_url = (data.get("next") or "").strip()
     if not next_url.startswith("/"):
         next_url = url_for("dashboard.dashboard")
@@ -461,6 +537,7 @@ def demo_signin():
         logger.info("Built-in demo account signed in (development demo login)")
     session["user_id"] = user.id
     session["username"] = user.username
+    _invalidate_sidebar_globals(user.id)
     data = request.get_json(silent=True) or {}
     next_url = (data.get("next") or "").strip()
     if not next_url.startswith("/"):
@@ -552,7 +629,7 @@ def start_scan():
     if not target_url:
         return redirect(url_for("dashboard.new_scan"))
 
-    valid, normalized_or_reason = validate_target_url(target_url)
+    valid, normalized_or_reason = _get_validate_target_url()(target_url)
     if not valid:
         return f"Invalid target URL: {normalized_or_reason}", 400
 
@@ -807,6 +884,7 @@ def delete_scan(session_id):
     if not get_session_for_user(session_id, get_current_user_id()):
         return "Session not found", 404
     delete_session(session_id)
+    _invalidate_sidebar_globals(get_current_user_id())
     return redirect(url_for("dashboard.history"))
 
 # ---------------------------------------------------------
@@ -1215,7 +1293,7 @@ def api_trigger_scan():
     if not target_url:
         return jsonify({"status": "error", "message": "target_url is required"}), 400
 
-    valid, normalized_or_reason = validate_target_url(target_url)
+    valid, normalized_or_reason = _get_validate_target_url()(target_url)
     if not valid:
         return jsonify({"status": "error", "message": f"Invalid target_url: {normalized_or_reason}"}), 400
 

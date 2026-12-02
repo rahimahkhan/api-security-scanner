@@ -12,7 +12,7 @@
 
 <div class="scan-layout">
     <div class="card">
-        <form action="{{ url_for('dashboard.start_scan') }}" method="POST" enctype="multipart/form-data">
+        <form action="{{ url_for('dashboard.start_scan') }}" method="POST" enctype="multipart/form-data" id="scan-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="form-group">
                 <label for="target_url">Target API base URL</label>
@@ -40,8 +40,31 @@
                 <span>I am authorized to test this target</span>
             </label>
 
-            <button type="submit" class="btn btn-primary btn-block">Start scan</button>
+            <button type="submit" class="btn btn-primary btn-block" id="start-scan-btn">Start scan</button>
+            <div class="starting-banner" id="starting-banner" hidden>
+                <div class="starting-row"><span class="spinner" aria-hidden="true"></span><strong>Starting your scan&hellip;</strong></div>
+                <div class="progress-bar"><div class="progress-fill indeterminate"></div></div>
+                <p class="form-help">Setting up the pipeline — you'll be taken to the live results page as soon as the scan is created.</p>
+            </div>
         </form>
+        <script>
+        // Immediate feedback on submit: the POST creates the session and
+        // redirects to the live results page, but on a slow connection that
+        // round-trip can take seconds — without this the click looked dead.
+        (function () {
+            var form = document.getElementById("scan-form");
+            if (!form) { return; }
+            form.addEventListener("submit", function () {
+                var btn = document.getElementById("start-scan-btn");
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner" aria-hidden="true"></span> Starting your scan&hellip;';
+                }
+                var banner = document.getElementById("starting-banner");
+                if (banner) { banner.hidden = false; }
+            });
+        })();
+        </script>
     </div>
 
     <div class="card progress-panel" id="live-progress-panel">
@@ -57,7 +80,7 @@
         </form>
         <script>
         (function () {
-            var sid = {{ running_scan.id }};
+            var sid = {{ running_scan.id | tojson }};
             var timer = setInterval(function () {
                 fetch("/api/sessions/" + sid).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
                     if (!data) return;
@@ -75,7 +98,7 @@
                         window.location.href = "/results/" + sid;
                     }
                 }).catch(function () {});
-            }, 5000);
+            }, 3000);
         })();
         </script>
         {% else %}

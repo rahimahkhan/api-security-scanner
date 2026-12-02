@@ -2,6 +2,12 @@
 
 {% block title %}Dashboard — Xploiter{% endblock %}
 
+{% block head %}
+{# Chart.js is only used by this page's charts; it used to load from a CDN
+   in the app base template, taxing every single page view. #}
+<script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
     <h1>Dashboard</h1>

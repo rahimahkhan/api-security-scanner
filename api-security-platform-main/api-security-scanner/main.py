@@ -1765,8 +1765,34 @@ def main():
 
     if args.dashboard:
         logger.info("Launching Web Dashboard...")
-        from dashboard.app import create_app
         from config.settings import FLASK_PORT, FLASK_DEBUG
+        # Production serving: prefer gunicorn (the Werkzeug dev server was
+        # the deployed site's server before this fix and a major speed
+        # problem). Any host whose start command is `python main.py
+        # --dashboard` — e.g. a Render start command set in the dashboard —
+        # therefore gets the production server without config changes.
+        # Set XPLOITER_DEV_SERVER=1 (or use --dashboard under FLASK_DEBUG)
+        # to force the Flask dev server for local debugging.
+        _use_gunicorn = (
+            os.name == "posix"
+            and not FLASK_DEBUG
+            and os.getenv("XPLOITER_DEV_SERVER", "") != "1"
+        )
+        if _use_gunicorn:
+            try:
+                import gunicorn  # noqa: F401
+            except ImportError:
+                _use_gunicorn = False
+        if _use_gunicorn:
+            gunicorn_cmd = [
+                sys.executable, "-m", "gunicorn", "wsgi:app",
+                "--workers", "1", "--threads", "8",
+                "--timeout", "300", "--graceful-timeout", "30",
+                "--bind", f"0.0.0.0:{FLASK_PORT}",
+            ]
+            logger.info("Serving via gunicorn: %s", " ".join(gunicorn_cmd))
+            os.execv(sys.executable, gunicorn_cmd)
+        from dashboard.app import create_app
         app = create_app()
         app.run(host="0.0.0.0", port=FLASK_PORT, debug=FLASK_DEBUG, use_reloader=False)
 
