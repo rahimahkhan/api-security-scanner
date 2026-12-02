@@ -22,7 +22,7 @@ from detection.deep_learning import DeepLearningDetector
 from detection.risk_scorer import RiskScorer
 from database.db import init_db, save_scan_session, save_endpoint, save_finding, complete_scan_session, fail_scan_session, update_scan_progress, get_session, get_session_findings, get_session_for_user, set_session_total_endpoints
 from database.models import parse_skipped_endpoints
-from dashboard.results_grouping import summarize_findings
+from dashboard.results_grouping import summarize_findings, severity_key, VULN_STATUSES
 from ml_pipeline.telemetry_schema import build_telemetry_record
 from config.settings import MAX_ENDPOINTS, SCAN_TIMEOUT
 from core.concurrency import (
@@ -1737,6 +1737,25 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             "risk_score": f.risk_score,
         } for f in _saved]
         summary = summarize_findings(_dicts)
+        # Denormalized aggregates (data-usage pass, 2026-12-03): computed
+        # once here, from the findings already in hand, and stored on the
+        # session so the dashboard, history and alerts never stream every
+        # finding document just to count severities/statuses.
+        _sev_counts = {"Low": 0, "Medium": 0, "High": 0, "Critical": 0}
+        for _d in _dicts:
+            _k = severity_key(_d["severity"])
+            _sev_counts[_k] = _sev_counts.get(_k, 0) + 1
+        _finding_stats = {
+            "summary": summary,
+            "severity_counts": _sev_counts,
+            "critical_vuln": sum(
+                1 for _d in _dicts
+                if severity_key(_d["severity"]) == "Critical"
+                and (_d["finding_status"] or "Informational") in VULN_STATUSES),
+            "critical_any": sum(
+                1 for _d in _dicts
+                if severity_key(_d["severity"]) == "Critical"),
+        }
         complete_scan_session(
             session_id=session_obj.id,
             overall_risk_score=summary["risk_score"],
@@ -1746,6 +1765,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             # scan with skips is partial coverage, and the UI/report must
             # say so instead of showing a bare "COMPLETE 50/50".
             skipped_endpoints=[{"url": u, "reason": r} for u, r in _skipped_endpoints],
+            finding_stats=json.dumps(_finding_stats),
         )
 
         if sarif_output:

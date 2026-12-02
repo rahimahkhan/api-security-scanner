@@ -89,6 +89,13 @@ class ScanSession(Base):
     # entries here is partial coverage, not full coverage — the UI and
     # reports say so instead of showing a bare "COMPLETE 50/50".
     skipped_endpoints = Column(Text, nullable=True)
+    # Denormalized finding aggregates computed once at completion
+    # (data-usage pass, 2026-12-03): JSON {"summary": ..., "severity_counts":
+    # ..., "critical_vuln": n, "critical_any": n}. Dashboard, history and
+    # the alerts build read these instead of streaming every finding just
+    # to count them. NULL for sessions completed before the pass — readers
+    # fall back to streaming, with identical numbers.
+    finding_stats = Column(Text, nullable=True)
 
     endpoints = relationship("Endpoint", back_populates="session", cascade="all, delete-orphan")
     findings = relationship("Finding", back_populates="session", cascade="all, delete-orphan")

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from datetime import datetime
@@ -121,6 +122,14 @@ def init_db():
                 conn.execute(text("ALTER TABLE scan_sessions ADD COLUMN skipped_endpoints TEXT"))
                 conn.commit()
                 logger.info("Migrated scan_sessions table: added skipped_endpoints column.")
+            # Denormalized finding aggregates (data-usage pass): JSON text,
+            # NULL for sessions completed before the pass.
+            result = conn.execute(text("PRAGMA table_info(scan_sessions)"))
+            columns = [row[1] for row in result.fetchall()]
+            if columns and "finding_stats" not in columns:
+                conn.execute(text("ALTER TABLE scan_sessions ADD COLUMN finding_stats TEXT"))
+                conn.commit()
+                logger.info("Migrated scan_sessions table: added finding_stats column.")
             # Email + Google OAuth columns for dashboard accounts.
             result = conn.execute(text("PRAGMA table_info(users)"))
             columns = [row[1] for row in result.fetchall()]
@@ -402,7 +411,8 @@ def complete_scan_session(
     overall_risk_score: float,
     overall_severity: str,
     total_vulnerabilities: int,
-    skipped_endpoints=None
+    skipped_endpoints=None,
+    finding_stats=None
 ) -> Optional[ScanSession]:
     db = SessionLocal()
     try:
@@ -416,6 +426,10 @@ def complete_scan_session(
             if skipped_endpoints is not None:
                 from database.models import dump_skipped_endpoints
                 session_obj.skipped_endpoints = dump_skipped_endpoints(skipped_endpoints)
+            if finding_stats is not None:
+                session_obj.finding_stats = (
+                    finding_stats if isinstance(finding_stats, str)
+                    else json.dumps(finding_stats))
             db.commit()
             db.refresh(session_obj)
             return session_obj
@@ -440,15 +454,20 @@ def fail_scan_session(session_id: int, error: str = "") -> Optional[ScanSession]
     finally:
         db.close()
 
-def get_all_sessions(user_id: Optional[int] = None) -> List[ScanSession]:
+def get_all_sessions(user_id: Optional[int] = None, limit: Optional[int] = None) -> List[ScanSession]:
     """List scan sessions, newest first. When user_id is given, only that
-    user's sessions are returned (per-user isolation)."""
+    user's sessions are returned (per-user isolation). `limit` bounds the
+    fetch for callers that only need the most recent few (sidebar,
+    alerts) instead of streaming the user's whole history."""
     db = SessionLocal()
     try:
         query = db.query(ScanSession)
         if user_id is not None:
             query = query.filter(ScanSession.user_id == user_id)
-        return query.order_by(ScanSession.scan_start_time.desc()).all()
+        query = query.order_by(ScanSession.scan_start_time.desc())
+        if limit:
+            query = query.limit(limit)
+        return query.all()
     finally:
         db.close()
 

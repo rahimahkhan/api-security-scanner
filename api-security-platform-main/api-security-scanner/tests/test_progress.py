@@ -172,6 +172,30 @@ def test_api_session_exposes_progress_fields(user_client):
     assert sess["progress_eta"].endswith("left"), sess["progress_eta"]
 
 
+def test_api_session_poll_is_fresh_right_after_progress_write(user_client):
+    """Write-invalidation regression (CI flake, PR #5 branch run
+    46986993134): the first poll PRIMES the 4 s payload cache with
+    progress_done=0; a progress write must invalidate that entry, so the
+    very next poll returns the NEW values with no TTL wait. Before the
+    fix this exact sequence could serve the stale 0 — the same failure
+    mode as test_api_session_exposes_progress_fields reading a recycled
+    session id's stale cache entry on CI."""
+    client, user, created = user_client
+    s = save_scan_session(target_url="http://example.com", user_id=user.id)
+    created.append(s.id)
+
+    first = client.get(f"/api/sessions/{s.id}")
+    assert first.status_code == 200
+    assert first.get_json()["session"]["progress_done"] == 0  # cache primed
+
+    update_scan_progress(s.id, done=2, total=8, stage="Testing endpoints")
+
+    sess = client.get(f"/api/sessions/{s.id}").get_json()["session"]
+    assert sess["progress_done"] == 2
+    assert sess["progress_total"] == 8
+    assert sess["progress_stage"] == "Testing endpoints"
+
+
 def test_results_page_renders_live_banner(user_client):
     client, user, created = user_client
     s = save_scan_session(target_url="http://example.com", user_id=user.id)

@@ -15,6 +15,7 @@ Design notes:
   FIREBASE_SERVICE_ACCOUNT_JSON (dashboard/firebase_auth.py) — no
   GOOGLE_APPLICATION_CREDENTIALS file needed.
 """
+import json
 from datetime import datetime
 from types import SimpleNamespace
 from typing import List, Optional
@@ -331,7 +332,7 @@ def get_finding_by_id(finding_id):
 
 def complete_scan_session(session_id, overall_risk_score: float,
                           overall_severity: str, total_vulnerabilities: int,
-                          skipped_endpoints=None):
+                          skipped_endpoints=None, finding_stats=None):
     doc_ref = _fs().collection("scan_sessions").document(str(session_id))
     if not doc_ref.get().exists:
         return None
@@ -345,6 +346,12 @@ def complete_scan_session(session_id, overall_risk_score: float,
     if skipped_endpoints is not None:
         from database.models import normalize_skipped_endpoints
         updates["skipped_endpoints"] = normalize_skipped_endpoints(skipped_endpoints)
+    if finding_stats is not None:
+        # Stored as a JSON string, exactly like the SQL backend, so the
+        # routes layer parses one uniform shape on both backends.
+        updates["finding_stats"] = (
+            finding_stats if isinstance(finding_stats, str)
+            else json.dumps(finding_stats))
     doc_ref.update(updates)
     return _doc_to_ns(doc_ref.get())
 
@@ -360,16 +367,33 @@ def fail_scan_session(session_id, error: str = ""):
     return _doc_to_ns(doc_ref.get())
 
 
-def get_all_sessions(user_id=None) -> List:
-    """List scan sessions, newest first (per-user isolation when given)."""
+def get_all_sessions(user_id=None, limit=None) -> List:
+    """List scan sessions, newest first (per-user isolation when given).
+
+    With `limit`, the fetch is bounded server-side (ordered query) so
+    sidebar/alert callers stop streaming the user's whole history; any
+    failure of the ordered query falls back to the full stream + sort +
+    slice, which returns the identical slice.
+    """
     db = _fs()
+    if limit:
+        try:
+            from google.cloud import firestore as _gfs
+            query = db.collection("scan_sessions")
+            if user_id is not None:
+                query = query.where("user_id", "==", str(user_id))
+            query = query.order_by(
+                "scan_start_time", direction=_gfs.Query.DESCENDING).limit(limit)
+            return [_doc_to_ns(d) for d in query.stream()]
+        except Exception:
+            pass  # fall through to the unbounded path below
     if user_id is not None:
         docs = db.collection("scan_sessions").where("user_id", "==", str(user_id)).stream()
     else:
         docs = db.collection("scan_sessions").stream()
     sessions = [_doc_to_ns(d) for d in docs]
     sessions.sort(key=lambda s: getattr(s, "scan_start_time", None) or datetime.min, reverse=True)
-    return sessions
+    return sessions[:limit] if limit else sessions
 
 
 def get_session(session_id):
