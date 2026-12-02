@@ -9,7 +9,7 @@ GUIDE_CHECKS = [
     {
         "slug": "sql-injection",
         "title": "SQL injection",
-        "owasp": "API8:2023 Security Misconfiguration",
+        "owasp": "A03:2021 Injection",
         "what": (
             "SQL injection happens when user input is pasted straight into a "
             "database query. An attacker can read, change, or delete data they "

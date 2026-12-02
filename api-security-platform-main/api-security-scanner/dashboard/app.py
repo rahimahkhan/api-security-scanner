@@ -1,12 +1,70 @@
+import gzip
 import os
 import sys
-from flask import Flask
+from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config.settings import SECRET_KEY, FLASK_DEBUG, SESSION_COOKIE_SECURE
 from database.db import init_db
+
+# Response types worth gzipping at the origin. (Cloudflare also compresses
+# at the edge, but direct/API traffic and non-CF paths had no compression,
+# and the 47 KB stylesheet went over the wire raw.)
+_COMPRESSIBLE_TYPES = (
+    "text/html", "text/css", "text/plain", "text/xml",
+    "application/json", "application/javascript", "text/javascript",
+    "application/x-javascript", "image/svg+xml",
+)
+_COMPRESS_MIN_BYTES = 512
+# Static assets are fingerprinted per deploy via ?v=<APP_VERSION> in the
+# base templates, so a long cache lifetime cannot strand users on stale
+# CSS/JS after a deploy: a new deploy changes the version and the URL.
+_STATIC_MAX_AGE = 7 * 24 * 3600
+
+
+def _gzip_response(response):
+    """after_request hook: gzip compressible responses, cache /static hard."""
+    try:
+        if request.path.startswith("/static/") and response.status_code == 200:
+            response.headers["Cache-Control"] = (
+                f"public, max-age={_STATIC_MAX_AGE}"
+            )
+        if (
+            response.status_code == 200
+            and "Content-Encoding" not in response.headers
+            and "gzip" in request.headers.get("Accept-Encoding", "")
+            and "Range" not in request.headers
+        ):
+            content_type = response.headers.get("Content-Type", "")
+            if any(content_type.startswith(t) for t in _COMPRESSIBLE_TYPES):
+                # Static files arrive streamed; materialize them (they are
+                # small) so they can be compressed like everything else.
+                if response.is_streamed or response.direct_passthrough:
+                    # Static file responses are direct-passthrough; turn
+                    # that off so the (small) body can be materialized.
+                    response.direct_passthrough = False
+                    response.implicit_sequence_conversion = True
+                body = response.get_data()
+                if body and len(body) >= _COMPRESS_MIN_BYTES:
+                    compressed = gzip.compress(body, compresslevel=6)
+                    response.set_data(compressed)
+                    response.headers["Content-Encoding"] = "gzip"
+                    response.headers["Content-Length"] = str(len(compressed))
+                    if "ETag" in response.headers:
+                        # Body changed; the old validator no longer matches.
+                        del response.headers["ETag"]
+                    vary = response.headers.get("Vary", "")
+                    if "Accept-Encoding" not in vary:
+                        response.headers["Vary"] = (
+                            (vary + ", Accept-Encoding") if vary else "Accept-Encoding"
+                        )
+    except Exception:
+        # Compression/caching is an optimization; never break a response.
+        pass
+    return response
+
 
 def create_app():
     """
@@ -20,11 +78,16 @@ def create_app():
     )
     app.config["SECRET_KEY"] = SECRET_KEY
     app.config["DEBUG"] = FLASK_DEBUG
-    app.config["TEMPLATES_AUTO_RELOAD"] = True
+    # Template auto-reload + a disabled Jinja cache made EVERY request
+    # recompile every template from disk — a major warm-page cost on the
+    # small production instance. Only pay it in debug mode.
+    app.config["TEMPLATES_AUTO_RELOAD"] = FLASK_DEBUG
+    app.jinja_env.auto_reload = FLASK_DEBUG
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["SESSION_COOKIE_SECURE"] = SESSION_COOKIE_SECURE
-    app.jinja_env.cache = {}
+
+    app.after_request(_gzip_response)
 
     # Trust Render's (or any) reverse proxy for scheme/host so url_for and
     # request.url_root produce correct https URLs (matters for OAuth callbacks).

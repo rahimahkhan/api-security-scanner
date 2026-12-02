@@ -863,3 +863,32 @@ pre, .code-block { max-width: 100%; overflow-x: auto; }
     .stat-grid, .summary-strip { gap: 0.55rem; }
     .btn { padding-left: 0.9rem; padding-right: 0.9rem; }
 }
+
+/* --- Scan progress visibility (loading bar guarantees) --- */
+.scan-progress-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.scan-progress-pct { font-size: 2rem; font-weight: 800; color: var(--blue, #0072ff); line-height: 1; font-variant-numeric: tabular-nums; }
+.scan-progress-elapsed { color: var(--text-muted, #64748b); font-size: 0.88rem; margin-top: 0.15rem; font-variant-numeric: tabular-nums; }
+/* Indeterminate state: used while discovery hasn't produced a total yet —
+   the bar must visibly move instead of sitting at a flat, stuck-looking 0%. */
+.progress-fill.indeterminate { width: 40% !important; min-width: 40%; animation: progress-indeterminate 1.15s ease-in-out infinite alternate; }
+@keyframes progress-indeterminate { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+/* Spinner + starting banner for the New Scan submit feedback. */
+.spinner { display: inline-block; width: 0.95em; height: 0.95em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; vertical-align: -0.12em; margin-right: 0.45em; animation: spinner-rotate 0.7s linear infinite; }
+@keyframes spinner-rotate { to { transform: rotate(360deg); } }
+.starting-banner { margin-top: 1rem; }
+.starting-banner .starting-row { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; }
+.starting-banner .progress-bar { height: 10px; background: var(--bg-soft, #eef2f7); border-radius: 999px; overflow: hidden; }
+button[disabled] { opacity: 0.75; cursor: wait; }
+
+/* --- Live-examination fixes (2026-12-02) --- */
+/* Footer sits on the light background: the global .wordmark is white for
+   the dark topbar, which made the footer wordmark nearly invisible. */
+.public-footer .wordmark, .footer-brand .wordmark { color: var(--text); }
+/* Findings filter tabs: the strip scrolls horizontally on narrow screens;
+   browsers were also painting a stray mini vertical scrollbar beside it. */
+.filter-tabs { overflow-y: hidden; scrollbar-width: none; }
+.filter-tabs::-webkit-scrollbar { display: none; }
+/* Demo sign-in button: readable on both auth themes (was light grey). */
+.auth-card #demo-btn { font-weight: 700; border-width: 1.5px; }
+[data-theme="dark"] .auth-card #demo-btn { color: #a9c2f8; border-color: #a9c2f8; }
+[data-theme="light"] .auth-card #demo-btn { color: #1d4ed8; border-color: #1d4ed8; }

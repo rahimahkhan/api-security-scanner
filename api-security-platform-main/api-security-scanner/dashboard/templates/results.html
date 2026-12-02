@@ -2,6 +2,12 @@
 
 {% block title %}Scan results — Xploiter{% endblock %}
 
+{% block head %}
+{# Chart.js powers this page's severity/attack charts (via dashboard.js on
+   DOMContentLoaded); loaded only here instead of on every app page. #}
+<script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+{% endblock %}
+
 {% block topbar_left %}
 <span class="phone-crumbs">
     <a class="back-link" href="{{ url_for('dashboard.history') }}" aria-label="Back to history">&#8592;</a>
@@ -47,10 +53,14 @@
 </div>
 
 {% if session_data.status == "running" %}
-<div class="card scan-progress-banner" id="scan-progress">
-    <h3>Scan in progress&hellip;</h3>
+<div class="card scan-progress-banner" id="scan-progress" data-scan-start="{{ session_data.scan_start_time.isoformat() if session_data.scan_start_time else '' }}">
+    <div class="scan-progress-head">
+        <h3>Scan in progress&hellip;</h3>
+        <span class="scan-progress-pct" id="scan-progress-pct">{% if session_data.progress_total and session_data.progress_done %}{{ (100 * session_data.progress_done / session_data.progress_total)|round|int }}%{% else %}&hellip;{% endif %}</span>
+    </div>
     <p id="scan-progress-text">{% if session_data.progress_total and session_data.progress_done %}{{ session_data.progress_stage or "Scanning" }}: endpoint {{ session_data.progress_done }} of {{ session_data.progress_total }}{% if progress_eta %} &mdash; {{ progress_eta }}{% endif %}{% else %}{{ session_data.progress_stage or "Starting scan" }}&hellip;{% endif %}</p>
-    <div class="progress-bar"><div class="progress-fill{% if session_data.progress_total and session_data.progress_done %} determinate{% endif %}" id="scan-progress-fill"{% if session_data.progress_total and session_data.progress_done %} style="width: {{ (100 * session_data.progress_done / session_data.progress_total)|round(1) }}%"{% endif %}></div></div>
+    <p class="scan-progress-elapsed">Elapsed: <span id="scan-progress-elapsed">0:00</span></p>
+    <div class="progress-bar"><div class="progress-fill{% if session_data.progress_total and session_data.progress_done %} determinate{% else %} indeterminate{% endif %}" id="scan-progress-fill"{% if session_data.progress_total and session_data.progress_done %} style="width: {{ (100 * session_data.progress_done / session_data.progress_total)|round(1) }}%"{% endif %}></div></div>
     <form action="{{ url_for('dashboard.cancel_scan', session_id=session_data.id) }}" method="POST" class="mt-2">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-danger-outline" onclick="return confirm('Stop this scan? It cannot be resumed.')">⏹ Stop scan</button>
@@ -64,22 +74,45 @@
 </div>
 <script>
 (function() {
-    var sessionId = {{ session_data.id }};
+    var sessionId = {{ session_data.id | tojson }};
     var missing = 0;
+    // Elapsed clock: anchored to the server-side scan start when known so a
+    // page refresh doesn't restart the user's sense of time.
+    var banner = document.getElementById("scan-progress");
+    var startAttr = banner ? banner.getAttribute("data-scan-start") : "";
+    var startMs = startAttr ? Date.parse(startAttr + "Z") : NaN;
+    if (isNaN(startMs)) { startMs = Date.now(); }
+    var elapsedEl = document.getElementById("scan-progress-elapsed");
+    function tickElapsed() {
+        if (!elapsedEl) { return; }
+        var sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+        var m = Math.floor(sec / 60), ss = sec % 60;
+        elapsedEl.textContent = m + ":" + (ss < 10 ? "0" : "") + ss;
+    }
+    tickElapsed();
+    var elapsedTimer = setInterval(tickElapsed, 1000);
     function renderProgress(s) {
         var done = s.progress_done || 0, total = s.progress_total || 0;
         var text = document.getElementById("scan-progress-text");
         var fill = document.getElementById("scan-progress-fill");
+        var pctEl = document.getElementById("scan-progress-pct");
         if (total > 0 && done > 0) {
             var pct = Math.min(100, Math.round(done / total * 100));
             var label = (s.progress_stage || "Scanning") + ": endpoint " + done + " of " + total;
             if (s.progress_eta) { label += " \u2014 " + s.progress_eta; }
             if (text) { text.textContent = label; }
-            if (fill) { fill.style.width = pct + "%"; fill.classList.add("determinate"); }
+            if (pctEl) { pctEl.textContent = pct + "%"; }
+            if (fill) { fill.style.width = pct + "%"; fill.classList.add("determinate"); fill.classList.remove("indeterminate"); }
         } else if (done > 0) {
             if (text) text.textContent = (s.progress_stage || "Discovering pages") + ": " + done + " pages crawled so far\u2026";
-        } else if (text) {
-            text.textContent = (s.progress_stage || "Starting scan") + "\u2026";
+            if (pctEl) { pctEl.textContent = "\u2026"; }
+            if (fill) { fill.classList.add("indeterminate"); fill.classList.remove("determinate"); }
+        } else {
+            if (text) {
+                text.textContent = (s.progress_stage || "Starting scan") + "\u2026";
+            }
+            if (pctEl) { pctEl.textContent = "\u2026"; }
+            if (fill) { fill.classList.add("indeterminate"); fill.classList.remove("determinate"); }
         }
     }
     var seenFindings = {};
@@ -124,7 +157,7 @@
             .then(function(data) {
                 if (!data) {
                     if (missing >= 3) {
-                        clearInterval(timer);
+                        clearInterval(timer); clearInterval(elapsedTimer);
                         var banner = document.getElementById("scan-progress");
                         if (banner) { banner.innerHTML = "<h3>Session no longer exists</h3><p>This scan was deleted. <a href=\"{{ url_for('dashboard.new_scan') }}\">Start a new scan</a>.</p>"; }
                     }
@@ -134,10 +167,10 @@
                 renderProgress(s);
                 renderLiveFindings(data.findings || []);
                 var st = s.scan_status;
-                if (st && st !== "running") { clearInterval(timer); location.reload(); }
+                if (st && st !== "running") { clearInterval(timer); clearInterval(elapsedTimer); location.reload(); }
             })
             .catch(function() { /* keep polling through transient errors */ });
-    }, 3000);
+    }, 2000);
 })();
 </script>
 {% elif session_data.status == "failed" %}

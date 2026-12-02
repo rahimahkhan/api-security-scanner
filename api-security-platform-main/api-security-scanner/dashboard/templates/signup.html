@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign up — Xploiter</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=app_version) }}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script>
     // Auth pages are dark by design; still honor a stored light choice.
@@ -89,7 +89,7 @@
 </div>
 
 <p class="auth-foot">Use only on APIs you own or are authorized to test.</p>
-<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js', v=app_version) }}"></script>
 <script>
 function togglePw(id, btn) {
     var el = document.getElementById(id);

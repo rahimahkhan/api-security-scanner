@@ -18,3 +18,4 @@ firebase-admin==6.4.0
 psycopg2-binary
 pymysql
 certifi
+gunicorn==23.0.0

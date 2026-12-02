@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Log in — Xploiter</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=app_version) }}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script>
     // Auth pages are dark by design; still honor a stored light choice.
@@ -86,7 +86,7 @@
 </div>
 
 <p class="auth-foot">Use only on APIs you own or are authorized to test.</p>
-<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js', v=app_version) }}"></script>
 <script>
 function togglePw(id, btn) {
     var el = document.getElementById(id);
@@ -148,6 +148,11 @@ function friendlyAuthError(err) {
     if (code === "auth/too-many-requests") return "Too many attempts — please try again later.";
     if (code === "auth/popup-closed-by-user") return "Google sign-in was closed before finishing.";
     if (code === "auth/cancelled-popup-request") return "Please finish the Google sign-in popup first.";
+    if (code === "auth/operation-not-allowed") return "Google sign-in isn't enabled for this app — use email/password or the demo account.";
+    if (code === "auth/invalid-action") return "That sign-in link is no longer valid — please try again.";
+    if (code === "auth/network-request-failed") return "Network problem during sign-in — check your connection and try again.";
+    if (code === "auth/timeout") return "Google sign-in took too long and was stopped — please try again.";
+    if (code === "auth/internal-error") return "Google sign-in hit an internal error — please try again.";
     return "Sign-in failed — please try again.";
 }
 
@@ -173,18 +178,57 @@ document.getElementById("login-form").addEventListener("submit", function (e) {
     var password = document.getElementById("password").value;
     if (!identifier || !password) { showError("Enter your email/username and password."); return; }
     setBusy(true);
+    // Same anti-wedge watchdog as Google sign-in: never leave the page
+    // stuck on "Logging in…" if a promise never settles.
+    var settled = false;
+    var watchdog = setTimeout(function () {
+        if (!settled) {
+            settled = true;
+            setBusy(false);
+            showError(friendlyAuthError({ code: "auth/timeout" }));
+        }
+    }, 45000);
+    function settle(fn) {
+        return function (value) {
+            if (settled) { return; }
+            settled = true;
+            clearTimeout(watchdog);
+            return fn(value);
+        };
+    }
     resolveEmail(identifier)
         .then(function (email) { return auth.signInWithEmailAndPassword(email, password); })
-        .then(function (cred) { return finishSignIn(cred.user); })
-        .catch(function (err) { setBusy(false); showError(friendlyAuthError(err)); });
+        .then(settle(function (cred) { return finishSignIn(cred.user); }))
+        .catch(settle(function (err) { setBusy(false); showError(friendlyAuthError(err)); }));
 });
 
 document.getElementById("google-btn").addEventListener("click", function () {
     setBusy(true);
     var provider = new firebase.auth.GoogleAuthProvider();
+    // Watchdog: in some browsers the popup flow's promise never settles
+    // (popup handed off to a full tab, handler error like "The requested
+    // action is invalid"), which used to leave this page stuck on
+    // "Logging in…" with every button disabled until a manual reload.
+    // After 45 s without completion, always hand the page back.
+    var settled = false;
+    var watchdog = setTimeout(function () {
+        if (!settled) {
+            settled = true;
+            setBusy(false);
+            showError(friendlyAuthError({ code: "auth/timeout" }));
+        }
+    }, 45000);
+    function settle(fn) {
+        return function (value) {
+            if (settled) { return; }
+            settled = true;
+            clearTimeout(watchdog);
+            return fn(value);
+        };
+    }
     auth.signInWithPopup(provider)
-        .then(function (cred) { return finishSignIn(cred.user); })
-        .catch(function (err) { setBusy(false); showError(friendlyAuthError(err)); });
+        .then(settle(function (cred) { return finishSignIn(cred.user); }))
+        .catch(settle(function (err) { setBusy(false); showError(friendlyAuthError(err)); }));
 });
 </script>
 {% endif %}
