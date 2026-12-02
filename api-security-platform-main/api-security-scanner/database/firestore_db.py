@@ -15,25 +15,164 @@ Design notes:
   FIREBASE_SERVICE_ACCOUNT_JSON (dashboard/firebase_auth.py) — no
   GOOGLE_APPLICATION_CREDENTIALS file needed.
 """
+import functools
 import json
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from types import SimpleNamespace
 from typing import List, Optional
 
 from config.logging_config import logger
 
+# ---------------------------------------------------------------------------
+# Firestore client resilience (online-retest follow-up, 2026-12-03).
+#
+# Incident: during a heavy live scan the deployed app's DB routes failed
+# for ~30+ minutes (bare 500s, then JSON 503s) and only a redeploy
+# revived them. The client was a process-lifetime singleton: once its
+# gRPC channel wedged, every operation hung or failed until the process
+# restarted. This layer wraps every public operation (see the bottom of
+# this module) with:
+#   * a bounded wait (FIRESTORE_OP_TIMEOUT_SECONDS, default 20 s) — a
+#     wedged call fails fast as a clean error instead of hanging the
+#     request (the routes layer turns it into a retryable JSON 503);
+#   * failure-triggered re-initialisation — after
+#     FIRESTORE_REINIT_FAILURE_THRESHOLD (default 3) consecutive
+#     failures, the client is rebuilt from the same credentials and the
+#     operation retried once; the counter resets on any success.
+# Thread-safe: scans run in background threads against this singleton.
+# Nested calls (one public op calling another) run inline under the
+# outer call's timeout/retry via a thread-local depth guard.
+#
+# SCOPE NOTE: this recovers a wedged CLIENT (dead gRPC channel). It
+# cannot fix Firestore quota exhaustion (RESOURCE_EXHAUSTED fails every
+# call identically until the quota window resets) — the preventive fix
+# for quota is the read-reduction work in PR #6, not retries.
+# ---------------------------------------------------------------------------
+
+
+def _env_number(name, default, cast):
+    try:
+        return cast(os.getenv(name, "") or default)
+    except (TypeError, ValueError):
+        return cast(default)
+
+
+_OP_TIMEOUT_SECONDS = _env_number("FIRESTORE_OP_TIMEOUT_SECONDS", 20, float)
+_REINIT_FAILURE_THRESHOLD = _env_number(
+    "FIRESTORE_REINIT_FAILURE_THRESHOLD", 3, int)
+
 _client = None
+_client_lock = threading.Lock()
+_failure_lock = threading.Lock()
+_consecutive_failures = 0
+_executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix="firestore-op")
+_op_state = threading.local()
+
+
+def _build_client():
+    """Construct a brand-new Firestore client from the service account."""
+    from dashboard.firebase_auth import _admin_app
+    _admin_app()  # raises a clear error if the service account is missing
+    from firebase_admin import firestore
+    return firestore.client()
 
 
 def _fs():
     """Lazily return the Firestore client (singleton)."""
     global _client
     if _client is None:
-        from dashboard.firebase_auth import _admin_app
-        _admin_app()  # raises a clear error if the service account is missing
-        from firebase_admin import firestore
-        _client = firestore.client()
+        with _client_lock:
+            if _client is None:
+                _client = _build_client()
     return _client
+
+
+def _rebuild_client() -> bool:
+    """Replace the singleton with a freshly built client.
+
+    Returns True when a new client was installed. Concurrent callers
+    serialise on the client lock; the old client is closed best-effort.
+    """
+    global _client
+    with _client_lock:
+        old = _client
+        try:
+            new = _build_client()
+        except Exception:
+            logger.exception("Firestore client rebuild failed")
+            return False
+        _client = new
+    if old is not None:
+        try:
+            old.close()
+        except Exception:
+            pass
+    logger.warning("Firestore client re-initialised after repeated failures")
+    return True
+
+
+def _note_failure() -> int:
+    global _consecutive_failures
+    with _failure_lock:
+        _consecutive_failures += 1
+        return _consecutive_failures
+
+
+def _note_success() -> None:
+    global _consecutive_failures
+    with _failure_lock:
+        _consecutive_failures = 0
+
+
+def _run_bounded(fn):
+    """Run fn() in the pool, waiting at most _OP_TIMEOUT_SECONDS.
+
+    The depth marker is set in the pool thread (where fn actually runs)
+    so nested public ops called by fn run inline under this call.
+    """
+    def _target():
+        _op_state.depth = getattr(_op_state, "depth", 0) + 1
+        try:
+            return fn()
+        finally:
+            _op_state.depth -= 1
+
+    future = _executor.submit(_target)
+    return future.result(timeout=_OP_TIMEOUT_SECONDS)
+
+
+def _execute(op_name, fn):
+    """Run one public Firestore operation: bounded wait, and after
+    _REINIT_FAILURE_THRESHOLD consecutive failures, rebuild the client
+    and retry the operation once."""
+    if getattr(_op_state, "depth", 0) > 0:
+        return fn()  # nested call: the outer op owns timeout/retry
+    try:
+        result = _run_bounded(fn)
+    except Exception as exc:
+        failures = _note_failure()
+        logger.warning(
+            "Firestore op %s failed (%d consecutive): %r",
+            op_name, failures, exc)
+        if failures < _REINIT_FAILURE_THRESHOLD:
+            raise
+        # Threshold reached: rebuild the client and retry ONCE. The
+        # fresh client starts with a clean failure slate; a failing
+        # retry counts as failure #1 of the new era.
+        if not _rebuild_client():
+            raise
+        _note_success()
+        try:
+            result = _run_bounded(fn)
+        except Exception:
+            _note_failure()
+            raise
+    else:
+        _note_success()
+    return result
 
 
 def _now():
@@ -465,3 +604,51 @@ def delete_user(user_id) -> bool:
         return False
     user_ref.delete()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Resilience wrapping: every public operation above runs through
+# _execute (bounded wait + failure-triggered client re-init + one
+# retry). Internal cross-calls resolve through these same module
+# globals and run inline under the outer call via the depth guard, so
+# each user-visible operation gets exactly one timeout/retry envelope.
+# ---------------------------------------------------------------------------
+
+_RESILIENT_OPS = (
+    "init_db",
+    "save_scan_session",
+    "touch_scan_session",
+    "update_scan_progress",
+    "get_user_by_firebase_uid",
+    "get_or_create_firebase_user",
+    "get_user_by_username",
+    "get_user_by_email",
+    "get_user_by_id",
+    "update_user_name",
+    "save_endpoint",
+    "get_session_endpoints",
+    "save_finding",
+    "get_session_findings",
+    "get_finding_by_id",
+    "complete_scan_session",
+    "fail_scan_session",
+    "get_all_sessions",
+    "get_session",
+    "get_session_for_user",
+    "delete_session",
+    "set_session_total_endpoints",
+    "delete_user",
+)
+
+
+def _make_resilient(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        return _execute(fn.__name__, lambda: fn(*args, **kwargs))
+
+    return wrapper
+
+
+for _op_name in _RESILIENT_OPS:
+    globals()[_op_name] = _make_resilient(globals()[_op_name])
+del _op_name, _make_resilient
