@@ -19,11 +19,58 @@ class HTMLReportExporter:
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def export(self, session_data: Dict[str, Any], findings: List[Dict[str, Any]],
-               top_risks: List[Dict[str, Any]] = None) -> str:
+               top_risks: List[Dict[str, Any]] = None,
+               endpoint_groups: List[Dict[str, Any]] = None) -> str:
         session_id = session_data.get("id", 1)
         file_path = self.output_dir / f"scan_report_{session_id}.html"
 
         import html as _html
+
+        # Canonical grouped view (preferred): ONE card per endpoint with
+        # every attack nested inside — the same structure as the results
+        # page. Falls back to Top Risks + flat table for legacy callers.
+        endpoints_section = ""
+        if endpoint_groups is not None:
+            cards = ""
+            for i, g in enumerate(endpoint_groups, 1):
+                attacks = ""
+                for v in g.get("vulns", []):
+                    instances = ""
+                    for inst in v.get("instances", []):
+                        param = inst.get("parameter") or "—"
+                        ev = _html.escape(str(inst.get("evidence") or ""))
+                        rep = (f" <em>×{inst['count']} probes</em>"
+                               if inst.get("count", 1) > 1 else "")
+                        instances += (
+                            f"<li>Parameter <code>{_html.escape(str(param))}</code> — "
+                            f"{_html.escape(str(inst.get('finding_status', '')))}, "
+                            f"risk {inst.get('risk_score', 0)} "
+                            f"(L1 {inst.get('signature_score', 0)} · L2 {inst.get('ml_score', 0)} · "
+                            f"L3 {inst.get('lstm_score', 0)}){rep}"
+                            + (f"<br><span style=\"color:#94a3b8;\">{ev}</span>" if ev else "")
+                            + "</li>")
+                    attacks += (
+                        f"<li><strong>{_html.escape(str(v.get('attack_type', '')))}</strong> "
+                        f"<span class=\"badge {str(v.get('severity', 'low')).lower()}\">"
+                        f"{_html.escape(str(v.get('severity', '')))}</span> "
+                        f"{_html.escape(str(v.get('finding_status', '')))} · "
+                        f"risk {v.get('risk_score', 0)} "
+                        f"(L1 {v.get('signature_score', 0)} · L2 {v.get('ml_score', 0)} · L3 {v.get('lstm_score', 0)})"
+                        + (f"<ul>{instances}</ul>" if instances else "")
+                        + (f"<div style=\"color:#cbd5e1;\">Fix: {_html.escape(str(v.get('recommendation')))}</div>"
+                           if v.get("recommendation") else "")
+                        + "</li>")
+                cards += f"""
+                <div class="card" style="margin-bottom:1rem;">
+                    <div><strong>{i}. {_html.escape(str(g.get('method', '')))} {_html.escape(str(g.get('path', '')))}</strong>
+                    <span class="badge {str(g.get('severity', 'low')).lower()}">{_html.escape(str(g.get('severity', '')))}</span>
+                    <span style="color:#94a3b8;font-size:0.85rem;">{_html.escape(str(g.get('finding_status', '')))} · {g.get('attack_count', len(g.get('vulns', [])))} attack(s) · score {round(g.get('score', 0), 1)}</span></div>
+                    <ul>{attacks}</ul>
+                </div>
+                """
+            endpoints_section = (f"<h2>Endpoints ({len(endpoint_groups)})</h2>{cards}"
+                                 if cards else
+                                 "<h2>Endpoints</h2><p>No vulnerabilities or anomalies flagged for this session.</p>")
 
         top_risks_html = ""
         for i, g in enumerate(top_risks or [], 1):
@@ -113,8 +160,9 @@ class HTMLReportExporter:
             </div>
         </div>
 
-        {top_risks_section}
+        {endpoints_section if endpoints_section else top_risks_section}
 
+        {"" if endpoints_section else f'''
         <h2>Appendix: All Findings</h2>
         <table>
             <thead>
@@ -130,7 +178,7 @@ class HTMLReportExporter:
             <tbody>
                 {findings_rows_html}
             </tbody>
-        </table>
+        </table>'''}
 
         <h2>Detection Layer Methodology</h2>
         <ul>

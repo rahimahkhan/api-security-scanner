@@ -26,7 +26,8 @@ class PDFReportGenerator:
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
     def generate(self, session_data: Dict[str, Any], findings: List[Dict[str, Any]],
-                 top_risks: List[Dict[str, Any]] = None) -> str:
+                 top_risks: List[Dict[str, Any]] = None,
+                 endpoint_groups: List[Dict[str, Any]] = None) -> str:
         session_id = session_data.get("id", 1)
         file_path = self.output_dir / f"scan_report_{session_id}.pdf"
 
@@ -104,8 +105,53 @@ class PDFReportGenerator:
         story.append(Paragraph(exec_summary_text, body_style))
         story.append(Spacer(1, 15))
 
+        # Endpoints & Attacks — canonical grouped view (preferred): ONE
+        # section per endpoint, every attack nested with its parameter
+        # instances. Replaces Top Risks + the flat appendix when provided.
+        if endpoint_groups is not None:
+            from xml.sax.saxutils import escape as _xml_escape
+            story.append(Paragraph(
+                f"Endpoints &amp; Attacks ({len(endpoint_groups)})", h2_style))
+            if not endpoint_groups:
+                story.append(Paragraph(
+                    "No vulnerabilities or anomalies flagged for this session.",
+                    body_style))
+            for i, g in enumerate(endpoint_groups, 1):
+                header = (
+                    f"<b>{i}. {_xml_escape(str(g.get('method', '')))} "
+                    f"{_xml_escape(str(g.get('path', '')))}</b> "
+                    f"— {_xml_escape(str(g.get('severity', '')))} / "
+                    f"{_xml_escape(str(g.get('finding_status', '')))} "
+                    f"(score {round(g.get('score', 0), 1)}, "
+                    f"{g.get('attack_count', len(g.get('vulns', [])))} attack(s))")
+                story.append(Paragraph(header, body_style))
+                for v in g.get("vulns", []):
+                    line = (
+                        f"&nbsp;&nbsp;• <b>{_xml_escape(str(v.get('attack_type', '')))}</b> "
+                        f"[{_xml_escape(str(v.get('severity', '')))} / "
+                        f"{_xml_escape(str(v.get('finding_status', '')))}] "
+                        f"risk {v.get('risk_score', 0)} "
+                        f"(L1 {v.get('signature_score', 0)} · L2 {v.get('ml_score', 0)} · "
+                        f"L3 {v.get('lstm_score', 0)})")
+                    story.append(Paragraph(line, body_style))
+                    for inst in v.get("instances", []):
+                        param = inst.get("parameter") or "—"
+                        rep = (f", ×{inst['count']} probes"
+                               if inst.get("count", 1) > 1 else "")
+                        story.append(Paragraph(
+                            f"&nbsp;&nbsp;&nbsp;&nbsp;- parameter "
+                            f"<b>{_xml_escape(str(param))}</b>: "
+                            f"{_xml_escape(str(inst.get('evidence') or ''))}{rep}",
+                            body_style))
+                    if v.get("recommendation"):
+                        story.append(Paragraph(
+                            f"&nbsp;&nbsp;&nbsp;&nbsp;<i>Fix: "
+                            f"{_xml_escape(str(v.get('recommendation')))}</i>",
+                            body_style))
+                story.append(Spacer(1, 8))
+
         # Top Risks (page 1) — grouped, deduplicated, highest score first
-        if top_risks:
+        if top_risks and endpoint_groups is None:
             from xml.sax.saxutils import escape as _xml_escape
             story.append(Paragraph("Top Risks", h2_style))
             for i, g in enumerate(top_risks, 1):
@@ -126,36 +172,38 @@ class PDFReportGenerator:
                     body_style))
                 story.append(Spacer(1, 8))
 
-        # Findings Detail Table (appendix)
-        story.append(Paragraph("Appendix: Full Findings Detail", h2_style))
-        
-        table_headers = ["Endpoint", "Attack Type", "Severity", "Confidence", "Score", "Recommendation"]
-        table_rows = [[Paragraph(f"<b>{h}</b>", body_style) for h in table_headers]]
+        # Findings Detail Table (appendix) — only for legacy callers; the
+        # grouped Endpoints & Attacks section above supersedes it.
+        if endpoint_groups is None:
+            story.append(Paragraph("Appendix: Full Findings Detail", h2_style))
 
-        for f in findings:
-            ep_url = f.get("url") or (f.get("endpoint").url if f.get("endpoint") else "Base URL")
-            row = [
-                Paragraph(str(ep_url), body_style),
-                Paragraph(str(f.get("attack_type", "None")), body_style),
-                Paragraph(str(f.get("severity", "Low")), body_style),
-                Paragraph(str(f.get("finding_status", "Informational")), body_style),
-                Paragraph(str(f.get("risk_score", 0.0)), body_style),
-                Paragraph(str(f.get("recommendation", "N/A")), body_style)
-            ]
-            table_rows.append(row)
+            table_headers = ["Endpoint", "Attack Type", "Severity", "Confidence", "Score", "Recommendation"]
+            table_rows = [[Paragraph(f"<b>{h}</b>", body_style) for h in table_headers]]
 
-        if len(table_rows) == 1:
-            table_rows.append([Paragraph("No vulnerabilities or anomalies flagged.", body_style)] + [Paragraph("", body_style)]*5)
+            for f in findings:
+                ep_url = f.get("url") or (f.get("endpoint").url if f.get("endpoint") else "Base URL")
+                row = [
+                    Paragraph(str(ep_url), body_style),
+                    Paragraph(str(f.get("attack_type", "None")), body_style),
+                    Paragraph(str(f.get("severity", "Low")), body_style),
+                    Paragraph(str(f.get("finding_status", "Informational")), body_style),
+                    Paragraph(str(f.get("risk_score", 0.0)), body_style),
+                    Paragraph(str(f.get("recommendation", "N/A")), body_style)
+                ]
+                table_rows.append(row)
 
-        findings_table = Table(table_rows, colWidths=[110, 80, 55, 65, 45, 185])
-        findings_table.setStyle(TableStyle([
-            ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#e2e8f0')),
-            ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#cbd5e1')),
-            ('PADDING', (0,0), (-1,-1), 5),
-            ('VALIGN', (0,0), (-1,-1), 'TOP'),
-        ]))
-        story.append(findings_table)
-        story.append(Spacer(1, 15))
+            if len(table_rows) == 1:
+                table_rows.append([Paragraph("No vulnerabilities or anomalies flagged.", body_style)] + [Paragraph("", body_style)]*5)
+
+            findings_table = Table(table_rows, colWidths=[110, 80, 55, 65, 45, 185])
+            findings_table.setStyle(TableStyle([
+                ('BACKGROUND', (0,0), (-1,0), colors.HexColor('#e2e8f0')),
+                ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#cbd5e1')),
+                ('PADDING', (0,0), (-1,-1), 5),
+                ('VALIGN', (0,0), (-1,-1), 'TOP'),
+            ]))
+            story.append(findings_table)
+            story.append(Spacer(1, 15))
 
         # Methodology Section
         story.append(Paragraph("Detection Methodology", h2_style))

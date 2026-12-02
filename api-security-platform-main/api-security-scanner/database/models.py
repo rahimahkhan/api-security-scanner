@@ -157,6 +157,11 @@ class Finding(Base):
     timestamp = Column(DateTime, default=datetime.utcnow)
     
     request_payload = Column(Text, nullable=True, default="")
+    # The parameter the probe payload was bound to ("id", "q", "path", ...).
+    # Recorded at scan time so results can group attacks per parameter
+    # without guessing; "" when no single parameter carried the payload
+    # (fixed JSON bodies, baselines) and for pre-existing rows.
+    parameter = Column(String(255), nullable=True, default="")
     response_status = Column(Integer, default=200)
     response_size = Column(Integer, default=0)
     response_time = Column(Float, default=0.0)

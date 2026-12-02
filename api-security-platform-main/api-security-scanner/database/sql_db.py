@@ -67,6 +67,12 @@ def init_db():
                 conn.execute(text("ALTER TABLE findings ADD COLUMN signature_score FLOAT DEFAULT 0.0"))
                 conn.commit()
                 logger.info("Migrated findings table: added signature_score column.")
+            # Bound-parameter name per finding (endpoint-grouping pass):
+            # lets the results page show which parameter each attack hit.
+            if columns and "parameter" not in columns:
+                conn.execute(text("ALTER TABLE findings ADD COLUMN parameter VARCHAR(255) DEFAULT ''"))
+                conn.commit()
+                logger.info("Migrated findings table: added parameter column.")
             # Ensure scan_sessions.status exists for existing SQLite database.
             # Backfill as 'complete': every pre-existing row finished its scan.
             result = conn.execute(text("PRAGMA table_info(scan_sessions)"))
@@ -360,7 +366,8 @@ def save_finding(
     response_status: int = 200,
     response_size: int = 0,
     response_time: float = 0.0,
-    proof_detail: Optional[str] = None
+    proof_detail: Optional[str] = None,
+    parameter: str = ""
 ) -> Finding:
     db = SessionLocal()
     try:
@@ -378,6 +385,7 @@ def save_finding(
             signature_score=signature_score,
             recommendation=recommendation,
             request_payload=request_payload,
+            parameter=parameter or "",
             response_status=response_status,
             response_size=response_size,
             response_time=response_time

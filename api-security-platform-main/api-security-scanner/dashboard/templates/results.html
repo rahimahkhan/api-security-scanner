@@ -67,7 +67,7 @@
     </form>
 </div>
 <div class="card live-findings-card" id="live-findings-card">
-    <h3>Findings so far — <span id="live-findings-count">0</span> <span class="text-muted" style="font-weight:400; font-size:0.85rem;">· still testing, new results appear here live</span></h3>
+    <h3>Findings so far — <span id="live-findings-count">0</span> <span class="text-muted" style="font-weight:400; font-size:0.85rem;">· on <span id="live-endpoints-count">0</span> endpoint(s) · still testing, new results appear here live, grouped by endpoint</span></h3>
     <div id="live-findings-list">
         <p class="text-muted" id="live-findings-empty">No findings yet — testing in progress&hellip;</p>
     </div>
@@ -121,9 +121,28 @@
             return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
         });
     }
+    // Canonical endpoint template — mirrors dashboard/results_grouping.py:
+    // object IDs in the path collapse to {id}, so /posts/1 and /posts/2
+    // stream into ONE endpoint block instead of repeating rows.
+    function canonPath(url) {
+        var path = "/";
+        try { path = new URL(url || "", window.location.origin).pathname || "/"; } catch (e) { /* keep "/" */ }
+        var parts = path.split("/").map(function(seg) {
+            if (!seg) { return seg; }
+            if (/^(?:\d+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{24}|[0-9a-fA-F]{16,})$/.test(seg)) { return "{id}"; }
+            if (/^[\w.\-~]+$/.test(seg)) { return seg; }
+            if (/^(?:\d+|[0-9a-fA-F]{24}|[0-9a-fA-F]{16,})/.test(seg)) { return "{id}"; }
+            var p = seg.match(/^[\w.\-~]+/);
+            if (p && p[0].length >= 2) { return p[0]; }
+            return "{id}";
+        });
+        return parts.join("/") || "/";
+    }
+    var liveGroups = {};   // "METHOD /path" -> {el, attacks: {type -> {row, count, maxRisk}}}
     function renderLiveFindings(list) {
         var box = document.getElementById("live-findings-list");
         var count = document.getElementById("live-findings-count");
+        var epCount = document.getElementById("live-endpoints-count");
         if (!box || !list) { return; }
         var added = 0;
         list.forEach(function(f) {
@@ -132,19 +151,47 @@
             added += 1;
             var empty = document.getElementById("live-findings-empty");
             if (empty) { empty.remove(); }
-            var row = document.createElement("div");
-            row.className = "live-finding";
-            row.innerHTML =
-                '<span class="badge ' + esc(String(f.severity || "low").toLowerCase()) + '">' + esc(f.severity || "") + "</span>" +
-                '<span class="live-finding-main"><strong>' + esc(f.attack_type || "") + "</strong> " +
-                '<code>' + esc(f.url || "") + "</code></span>" +
-                '<span class="layer-mini">L1 ' + Number(f.signature_score || 0).toFixed(1) +
-                " · L2 " + Number(f.ml_score || 0).toFixed(1) +
-                " · L3 " + Number(f.lstm_score || 0).toFixed(1) + "</span>" +
-                '<span class="live-finding-score">' + Number(f.risk_score || 0).toFixed(1) + "</span>";
-            box.appendChild(row);
+            var method = String(f.method || "GET").toUpperCase();
+            var gkey = method + " " + canonPath(f.url || "");
+            var group = liveGroups[gkey];
+            if (!group) {
+                var gel = document.createElement("div");
+                gel.className = "live-group";
+                gel.innerHTML = '<div class="live-group-head"><code>' + esc(gkey) + "</code>" +
+                    '<span class="live-group-count">1 finding</span></div>';
+                box.appendChild(gel);
+                group = liveGroups[gkey] = { el: gel, attacks: {}, total: 0 };
+            }
+            group.total += 1;
+            group.el.querySelector(".live-group-count").textContent =
+                group.total + (group.total === 1 ? " finding" : " findings");
+            var attack = String(f.attack_type || "");
+            var a = group.attacks[attack];
+            if (!a) {
+                var row = document.createElement("div");
+                row.className = "live-finding";
+                group.el.appendChild(row);
+                a = group.attacks[attack] = { row: row, count: 0, maxRisk: -1 };
+            }
+            a.count += 1;
+            var risk = Number(f.risk_score || 0);
+            if (risk >= a.maxRisk) {
+                a.maxRisk = risk;
+                a.row.innerHTML =
+                    '<span class="badge ' + esc(String(f.severity || "low").toLowerCase()) + '">' + esc(f.severity || "") + "</span>" +
+                    '<span class="live-finding-main"><strong>' + esc(attack) + "</strong>" +
+                    (f.parameter ? ' <span class="layer-mini">via <code>' + esc(f.parameter) + "</code></span>" : "") +
+                    ' <span class="live-attack-count"></span></span>' +
+                    '<span class="layer-mini">L1 ' + Number(f.signature_score || 0).toFixed(1) +
+                    " · L2 " + Number(f.ml_score || 0).toFixed(1) +
+                    " · L3 " + Number(f.lstm_score || 0).toFixed(1) + "</span>" +
+                    '<span class="live-finding-score">' + risk.toFixed(1) + "</span>";
+            }
+            var cnt = a.row.querySelector(".live-attack-count");
+            if (cnt) { cnt.textContent = a.count > 1 ? "×" + a.count + " probes" : ""; }
         });
         if (count) { count.textContent = Object.keys(seenFindings).length; }
+        if (epCount) { epCount.textContent = Object.keys(liveGroups).length; }
         return added;
     }
     var timer = setInterval(function() {
@@ -218,81 +265,64 @@
     <button class="filter-tab" data-filter="Informational" role="tab" type="button"><span class="label-full">Informational</span><span class="label-short">Info</span></button>
 </div>
 
-{% if top_risks %}
-<p class="text-muted mb-1" style="font-size:0.82rem; letter-spacing:0.04em; font-weight:700;">TOP RISKS (<span class="top-risks-count">{{ top_risks|length }} SHOWN</span>, ONE CARD PER ENDPOINT)</p>
-<div class="top-risks-grid">
-    {% for g in top_risks %}
-    <div class="card risk-card" data-status="{{ g.finding_status }}">
+{% if endpoint_groups %}
+<p class="text-muted mb-1" style="font-size:0.82rem; letter-spacing:0.04em; font-weight:700;">ENDPOINTS (<span class="top-risks-count">{{ endpoint_groups|length }} SHOWN</span> · ONE CARD PER ENDPOINT · {{ group_summary.attack_count }} ATTACKS · {{ group_summary.finding_count }} FINDINGS)</p>
+<div class="top-risks-grid endpoint-list">
+    {% for g in endpoint_groups %}
+    <div class="card risk-card endpoint-card" data-status="{{ g.finding_status }}">
         {% if loop.first %}<span class="start-here-badge">Start here</span>{% endif %}
         <div class="risk-card-head">
             <span class="badge {{ g.severity|lower }}">{{ g.severity }}</span>
             <code>{{ g.method }} {{ g.path }}</code>
             <span class="risk-score-line">{{ g.score|round(1) }}</span>
         </div>
-        <div class="risk-chips">
-            {% for v in g.vulns %}
-            <span class="chip">{{ v.attack_type }}</span>
-            {% endfor %}
-            <span class="chip" style="border:none; background:none; padding-left:0;">
-                {% if g.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
-                {% elif g.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
-                {% else %}<span class="status-info">i Informational</span>{% endif %}
-            </span>
+        <div class="endpoint-meta">
+            {% if g.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
+            {% elif g.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
+            {% else %}<span class="status-info">i Informational</span>{% endif %}
+            <span>{{ g.attack_count }} attack{{ "s" if g.attack_count != 1 }} · {{ g.finding_count }} finding{{ "s" if g.finding_count != 1 }}</span>
+            {% if g.parameters %}<span>Parameters: {% for p in g.parameters %}<code class="param-chip">{{ p }}</code> {% endfor %}</span>{% endif %}
         </div>
+        {% if g.example_urls %}<p class="endpoint-example">e.g. <code>{{ g.example_urls[0] }}</code>{% if g.example_urls|length > 1 %} <span class="text-muted">(+{{ g.example_urls|length - 1 }} more variant{{ "s" if g.example_urls|length > 2 }})</span>{% endif %}</p>{% endif %}
         {% if g.fix_first %}<p class="fix-first"><strong>Fix first:</strong> {{ g.fix_first }}</p>{% endif %}
-        <div class="mt-1">
+        <div class="attack-list">
             {% for v in g.vulns %}
-            {% if v.top_finding_id %}<a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Detail: {{ v.attack_type }}</a> <span class="layer-mini" title="Real per-layer points of the top finding for this vulnerability">L1 {{ (v.signature_score or 0) | round(1) }} · L2 {{ (v.ml_score or 0) | round(1) }} · L3 {{ (v.lstm_score or 0) | round(1) }}</span> {% endif %}
+            <details class="attack-block" {% if loop.first %}open{% endif %}>
+                <summary class="attack-summary">
+                    <span class="badge {{ v.severity|lower }}">{{ v.severity }}</span>
+                    <strong>{{ v.attack_type }}</strong>
+                    {% if v.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
+                    {% elif v.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
+                    {% else %}<span class="status-info">i Informational</span>{% endif %}
+                    <span class="layer-mini" title="Per-layer points of the strongest finding for this attack">L1 {{ (v.signature_score or 0)|round(1) }} · L2 {{ (v.ml_score or 0)|round(1) }} · L3 {{ (v.lstm_score or 0)|round(1) }}</span>
+                    <span class="risk-score-line">{{ v.risk_score|round(1) }}</span>
+                </summary>
+                <div class="attack-body">
+                    {% if v.recommendation %}<p class="attack-fix"><strong>Fix:</strong> {{ v.recommendation }}</p>{% endif %}
+                    {% for inst in v.instances %}
+                    <div class="instance-row">
+                        <div class="instance-head">
+                            <span>Parameter <code class="param-chip">{{ inst.parameter or "—" }}</code></span>
+                            {% if inst.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
+                            {% elif inst.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
+                            {% else %}<span class="status-info">i Informational</span>{% endif %}
+                            <span class="layer-mini">L1 {{ (inst.signature_score or 0)|round(1) }} · L2 {{ (inst.ml_score or 0)|round(1) }} · L3 {{ (inst.lstm_score or 0)|round(1) }}</span>
+                            {% if inst.response_status %}<span class="layer-mini">HTTP {{ inst.response_status }}</span>{% endif %}
+                            {% if inst.count > 1 %}<span class="layer-mini">seen in {{ inst.count }} probes</span>{% endif %}
+                            <span class="risk-score-line">{{ inst.risk_score|round(1) }}</span>
+                        </div>
+                        {% if inst.evidence %}<p class="instance-evidence">{{ inst.evidence }}</p>{% endif %}
+                        {% if inst.payload %}<p class="instance-payload">Payload: <code>{{ inst.payload }}</code></p>{% endif %}
+                    </div>
+                    {% endfor %}
+                    {% if v.top_finding_id %}<p class="attack-detail-link"><a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Full detail: {{ v.attack_type }}</a></p>{% endif %}
+                </div>
+            </details>
             {% endfor %}
         </div>
     </div>
     {% endfor %}
 </div>
-{% endif %}
-
-{% if endpoint_groups %}
-<button class="btn btn-primary btn-block mb-2" id="toggle-all-endpoints" type="button">
-    Show all {{ endpoint_groups|length }} endpoints
-</button>
-<div class="table-card card" id="all-endpoints-table" style="display:none">
-    <table class="data">
-        <thead>
-            <tr>
-                <th>Endpoint</th>
-                <th>Vulnerabilities</th>
-                <th>Severity</th>
-                <th>Confidence</th>
-                <th>Score</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for g in endpoint_groups %}
-            <tr data-status="{{ g.finding_status }}">
-                <td><code>{{ g.method }} {{ g.path }}</code></td>
-                <td>{{ g.vulns|map(attribute='attack_type')|join(', ') }}</td>
-                <td><span class="badge {{ g.severity|lower }}">{{ g.severity }}</span></td>
-                <td>{{ g.finding_status }}</td>
-                <td><strong>{{ g.score|round(1) }}</strong></td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</div>
-<script>
-(function() {
-    var toggle = document.getElementById("toggle-all-endpoints");
-    var table = document.getElementById("all-endpoints-table");
-    if (toggle && table) {
-        toggle.addEventListener("click", function () {
-            var hidden = table.style.display === "none";
-            table.style.display = hidden ? "block" : "none";
-            toggle.textContent = hidden
-                ? "Hide full endpoint list"
-                : "Show all {{ endpoint_groups|length }} endpoints";
-        });
-    }
-})();
-</script>
 {% endif %}
 
 {% if passed_count > 0 %}

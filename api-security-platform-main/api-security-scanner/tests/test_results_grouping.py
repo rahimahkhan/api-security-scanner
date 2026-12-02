@@ -4,10 +4,12 @@ from dashboard.results_grouping import group_findings, TOP_RISKS_COUNT
 
 def _f(id, url="https://api.example.com/users", method="GET",
        attack="SQLi", severity="High", status="Suspected", risk=50.0,
-       rec="Use parameterized queries."):
-    return {"id": id, "url": url, "method": method, "attack_type": attack,
-            "severity": severity, "finding_status": status,
-            "risk_score": risk, "recommendation": rec}
+       rec="Use parameterized queries.", **extra):
+    finding = {"id": id, "url": url, "method": method, "attack_type": attack,
+               "severity": severity, "finding_status": status,
+               "risk_score": risk, "recommendation": rec}
+    finding.update(extra)
+    return finding
 
 
 def test_dedup_merges_same_check_into_one_vuln():
@@ -153,3 +155,142 @@ def test_summarize_empty_scan():
     assert s["vulnerable_endpoints"] == 0
     assert s["risk_score"] == 0.0
     assert s["severity"] == "NONE"
+
+
+# --------------------------------------- canonical endpoint identity ---
+from dashboard.results_grouping import canonical_path
+
+
+def test_canonical_path_collapses_object_ids():
+    assert canonical_path("https://api.example.com/posts/1") == "/posts/{id}"
+    assert canonical_path("https://api.example.com/posts/2") == "/posts/{id}"
+    assert canonical_path("https://api.example.com/posts/987/comments/3") == \
+        "/posts/{id}/comments/{id}"
+    assert canonical_path(
+        "https://api.example.com/users/550e8400-e29b-41d4-a716-446655440000"
+    ) == "/users/{id}"
+    assert canonical_path(
+        "https://api.example.com/items/507f1f77bcf86cd799439011"
+    ) == "/items/{id}"
+
+
+def test_canonical_path_keeps_real_routes_distinct():
+    assert canonical_path("https://x.test/login") == "/login"
+    assert canonical_path("https://x.test/login_safe") == "/login_safe"
+    assert canonical_path("https://x.test/api/v1/profile") == "/api/v1/profile"
+    assert canonical_path("https://x.test/search?q=abc") == "/search"
+    assert canonical_path("https://x.test/") == "/"
+
+
+def test_canonical_path_strips_payload_residue():
+    # Path-appended probe payloads glue junk onto the last segment.
+    assert canonical_path("https://x.test/user/1'") == "/user/{id}"
+    assert canonical_path("https://x.test/user/1%27%20OR%201=1") == "/user/{id}"
+    assert canonical_path("https://x.test/search%3Cscript%3E") == "/search"
+
+
+def test_id_variants_form_one_endpoint_group():
+    findings = [
+        _f(1, url="https://api.example.com/posts/1", attack="SQLi"),
+        _f(2, url="https://api.example.com/posts/2", attack="SQLi"),
+        _f(3, url="https://api.example.com/posts/3", attack="XSS"),
+    ]
+    grouped = group_findings(findings)
+    assert len(grouped["groups"]) == 1
+    g = grouped["groups"][0]
+    assert g["path"] == "/posts/{id}"
+    assert g["attack_count"] == 2
+    assert g["finding_count"] == 3
+    assert len(g["example_urls"]) >= 2  # concrete variants kept as examples
+
+
+def test_multi_attack_endpoint_keeps_every_attack():
+    findings = [
+        _f(1, attack="SQLi", status="Confirmed", risk=80.0),
+        _f(2, attack="XSS", status="Confirmed", risk=70.0),
+        _f(3, attack="BOLA_IDOR", status="Suspected", risk=30.0),
+    ]
+    grouped = group_findings(findings)
+    assert len(grouped["groups"]) == 1
+    g = grouped["groups"][0]
+    assert {v["attack_type"] for v in g["vulns"]} == {"SQLi", "XSS", "BOLA_IDOR"}
+    assert g["attack_count"] == 3
+
+
+def test_instances_split_by_parameter_and_dedupe_true_duplicates():
+    base = dict(url="https://api.example.com/users?id=1", attack="SQLi",
+                status="Confirmed", risk=80.0)
+    findings = [
+        _f(1, parameter="id", signature_triggered="SQL error", **base),
+        _f(2, parameter="id", signature_triggered="SQL error", **base),
+        _f(3, parameter="id", signature_triggered="SQL error", **base),
+        _f(4, parameter="name", signature_triggered="SQL error", **base),
+        _f(5, parameter="id", signature_triggered="Time delay", **base),
+    ]
+    g = group_findings(findings)["groups"][0]
+    assert len(g["vulns"]) == 1
+    v = g["vulns"][0]
+    assert v["evidence_count"] == 5
+    # 3 distinct instances: (id, SQL error) x3 probes, (name, SQL error),
+    # (id, Time delay) — distinct parameters/evidence never merge away.
+    assert len(v["instances"]) == 3
+    by_key = {(i["parameter"], i["evidence_class"]): i for i in v["instances"]}
+    assert by_key[("id", "SQL error")]["count"] == 3
+    assert by_key[("name", "SQL error")]["count"] == 1
+    assert by_key[("id", "Time delay")]["count"] == 1
+    assert sorted(v["parameters"]) == ["id", "name"]
+    assert sorted(g["parameters"]) == ["id", "name"]
+
+
+def test_instance_carries_proof_and_layer_scores():
+    findings = [{
+        "id": 7, "url": "https://api.example.com/users?id=1", "method": "GET",
+        "attack_type": "SQLi", "severity": "High", "finding_status": "Confirmed",
+        "risk_score": 80.0, "signature_score": 40.0, "ml_score": 12.0,
+        "lstm_score": 3.0, "recommendation": "Use parameterized queries.",
+        "parameter": "id", "signature_triggered": "SQL error signature",
+        "proof_detail": {"actual": "SQL syntax error in response",
+                         "expected": "database error absent from baseline"},
+        "request_payload": "1'", "response_status": 500,
+    }]
+    v = group_findings(findings)["groups"][0]["vulns"][0]
+    inst = v["instances"][0]
+    assert inst["evidence"] == "SQL syntax error in response"
+    assert inst["signature_score"] == 40.0 and inst["ml_score"] == 12.0
+    assert inst["payload"] == "1'"
+    assert inst["response_status"] == 500
+    assert inst["finding_id"] == 7
+
+
+def test_legacy_parameter_derivation():
+    # No stored parameter: a single query key names it; a path-bound probe
+    # (raw path != canonical template) is the "path" parameter.
+    findings = [
+        _f(1, url="https://api.example.com/users?id=1", attack="SQLi"),
+        _f(2, url="https://api.example.com/users/2'", attack="SQLi"),
+    ]
+    groups = {g["path"]: g for g in group_findings(findings)["groups"]}
+    v_users = groups["/users"]["vulns"][0]
+    assert {i["parameter"] for i in v_users["instances"]} == {"id"}
+    v_obj = groups["/users/{id}"]["vulns"][0]
+    assert {i["parameter"] for i in v_obj["instances"]} == {"path"}
+
+
+def test_counts_reconcile_between_summary_and_groups():
+    findings = [
+        _f(1, url="https://api.example.com/posts/1", attack="SQLi",
+           status="Confirmed", risk=80.0),
+        _f(2, url="https://api.example.com/posts/2", attack="SQLi",
+           status="Confirmed", risk=75.0),
+        _f(3, url="https://api.example.com/posts/9", attack="XSS",
+           status="Suspected", risk=40.0),
+        _f(4, url="https://api.example.com/login", attack="Auth_Weakness",
+           status="Suspected", risk=20.0),
+    ]
+    s = summarize_findings(findings)
+    grouped = group_findings(findings)
+    assert s["vulnerable_endpoints"] == 2          # /posts/{id}, /login
+    assert s["vulnerabilities"] == 3               # SQLi, XSS, Auth_Weakness
+    assert grouped["summary"]["attack_count"] == s["vulnerabilities"]
+    assert grouped["summary"]["finding_count"] == 4
+    assert s["findings_total"] == 4

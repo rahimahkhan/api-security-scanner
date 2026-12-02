@@ -385,6 +385,53 @@ table.data tbody tr:hover { background: var(--card-2); }
 [data-theme="dark"] .status-confirmed { color: #4ade80; }
 [data-theme="dark"] .status-suspected { color: #fbbf24; }
 
+/* ---------- Results: one card per endpoint, attacks nested ---------- */
+.endpoint-meta {
+    display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap;
+    font-size: 0.85rem; color: var(--text-2); margin: 0.3rem 0;
+}
+.param-chip {
+    background: var(--card-2); border: 1px solid var(--border-strong);
+    border-radius: 6px; padding: 0.05rem 0.4rem; font-size: 0.78rem;
+    overflow-wrap: anywhere;
+}
+.endpoint-example { font-size: 0.82rem; color: var(--muted); margin: 0.25rem 0; overflow-wrap: anywhere; }
+.attack-list { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.7rem; }
+.attack-block {
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card-2); padding: 0.55rem 0.8rem;
+}
+.attack-summary {
+    display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+    cursor: pointer; list-style: none; font-size: 0.92rem;
+}
+.attack-summary::-webkit-details-marker { display: none; }
+.attack-summary::after { content: "▾"; color: var(--muted); margin-left: auto; }
+.attack-block[open ] .attack-summary::after { content: "▴"; }
+.attack-summary .risk-score-line { margin-left: 0; }
+.attack-body { margin-top: 0.6rem; border-top: 1px solid var(--border); padding-top: 0.6rem; }
+.attack-fix { font-size: 0.88rem; color: var(--text-2); margin: 0 0 0.55rem; }
+.instance-row {
+    border-left: 3px solid var(--border-strong); padding: 0.35rem 0 0.35rem 0.7rem;
+    margin-bottom: 0.5rem;
+}
+.instance-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; font-size: 0.86rem; }
+.instance-head .risk-score-line { margin-left: auto; }
+.instance-evidence { font-size: 0.85rem; color: var(--text-2); margin: 0.3rem 0 0; overflow-wrap: anywhere; }
+.instance-payload { font-size: 0.82rem; color: var(--muted); margin: 0.25rem 0 0; overflow-wrap: anywhere; }
+.attack-detail-link { margin: 0.4rem 0 0; }
+
+/* ---------- Live findings: grouped by endpoint while scanning ---------- */
+.live-group { border-bottom: 1px solid var(--border); padding: 0.45rem 0; }
+.live-group:last-child { border-bottom: none; }
+.live-group-head {
+    display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap;
+    font-size: 0.9rem; margin-bottom: 0.2rem;
+}
+.live-group-head code { font-weight: 700; overflow-wrap: anywhere; }
+.live-group-count { color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+.live-group .live-finding { border-bottom: none; padding-left: 0.9rem; }
+
 /* ---------- History / compare ---------- */
 .history-tools { display: flex; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 1.1rem; align-items: center; }
 .history-tools input[type="text"], .history-tools select {

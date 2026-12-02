@@ -691,12 +691,21 @@ def results(session_id):
         "ml_score": f.ml_score,
         "lstm_score": f.lstm_score,
         "recommendation": f.recommendation,
+        "parameter": getattr(f, "parameter", "") or "",
+        "signature_triggered": f.signature_triggered,
+        "proof_detail": _proof_detail(f),
+        "request_payload": f.request_payload,
+        "response_status": f.response_status,
     } for f in findings]
     grouped = group_findings(finding_dicts)
     endpoint_groups = grouped["groups"]
     # The single scoring rule: header numbers always match history/dashboard.
     scan_summary = summarize_findings(finding_dicts)
-    total_endpoints = len(session_data.endpoints or [])
+    # "Endpoints scanned" is the discovery count stored on the session —
+    # the same number the progress bar used. (Endpoint ROWS are created
+    # per probe and would inflate this into the hundreds.)
+    total_endpoints = (getattr(session_data, "total_endpoints_found", None)
+                       or len(session_data.endpoints or []))
     passed_count = max(0, total_endpoints - len(endpoint_groups))
 
     # Categorize stats for Chart.js
@@ -815,7 +824,17 @@ def export_report(session_id):
         "skipped_endpoints": parse_skipped_endpoints(getattr(session_obj, "skipped_endpoints", None))
     }
 
-    endpoints_list = [{"url": ep.url, "method": ep.method} for ep in session_obj.endpoints]
+    # Canonical endpoint list for exports: endpoint ROWS are created per
+    # probe (payload-bound URLs), so dedupe them to one entry per
+    # canonical endpoint template, keeping one concrete example URL.
+    from dashboard.results_grouping import canonical_path
+    _seen_eps = {}
+    for ep in session_obj.endpoints or []:
+        _ckey = ((ep.method or "GET").upper(), canonical_path(ep.url or ""))
+        if _ckey not in _seen_eps:
+            _seen_eps[_ckey] = {"url": ep.url, "method": ep.method,
+                                "path": _ckey[1]}
+    endpoints_list = list(_seen_eps.values())
     findings = get_session_findings(session_id)
     findings_data = []
     for f in findings:
@@ -823,6 +842,7 @@ def export_report(session_id):
             "id": f.id,
             "url": f.endpoint.url if f.endpoint else session_obj.target_url,
             "method": f.endpoint.method if f.endpoint else "GET",
+            "parameter": getattr(f, "parameter", "") or "",
             "attack_type": f.attack_type,
             "finding_status": f.finding_status,
             # Scoring audit (2026-11-29): finding_status IS the confidence
@@ -862,19 +882,24 @@ def export_report(session_id):
     if fmt == "json":
         exporter = JSONReportExporter()
         out_file = exporter.export(session_data, endpoints_list, findings_data,
-                                   top_risks=top_risks)
+                                   top_risks=top_risks,
+                                   endpoint_groups=grouped["groups"])
         return send_file(out_file, as_attachment=True, download_name=f"scan_report_{session_id}.json")
     elif fmt == "html":
         exporter = HTMLReportExporter()
-        out_file = exporter.export(session_data, findings_data, top_risks=top_risks)
+        out_file = exporter.export(session_data, findings_data, top_risks=top_risks,
+                                   endpoint_groups=grouped["groups"])
         return send_file(out_file, as_attachment=True, download_name=f"scan_report_{session_id}.html")
     elif fmt == "sarif":
+        # SARIF is intentionally finding-level: the format's results are
+        # individual rule violations, so it keeps the flat list.
         exporter = SARIFReportExporter()
         out_file = exporter.export(session_data, findings_data)
         return send_file(out_file, as_attachment=True, download_name=f"scan_report_{session_id}.sarif")
     else:
         generator = PDFReportGenerator()
-        out_file = generator.generate(session_data, findings_data, top_risks=top_risks)
+        out_file = generator.generate(session_data, findings_data, top_risks=top_risks,
+                                      endpoint_groups=grouped["groups"])
         return send_file(out_file, as_attachment=True, download_name=f"scan_report_{session_id}.pdf")
 
 
@@ -906,6 +931,7 @@ def _finding_dicts(findings, fallback_url=""):
         "ml_score": f.ml_score,
         "lstm_score": f.lstm_score,
         "recommendation": f.recommendation,
+        "parameter": getattr(f, "parameter", "") or "",
     } for f in findings]
 
 
@@ -1233,6 +1259,8 @@ def api_get_session(session_id):
         findings_data.append({
             "id": f.id,
             "url": f.endpoint.url if f.endpoint else session_obj.target_url,
+            "method": f.endpoint.method if f.endpoint else "GET",
+            "parameter": getattr(f, "parameter", "") or "",
             "attack_type": f.attack_type,
             "severity": f.severity,
             "risk_score": f.risk_score,

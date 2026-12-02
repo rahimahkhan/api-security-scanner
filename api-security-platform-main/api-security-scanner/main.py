@@ -333,6 +333,34 @@ _SEED_ENDPOINT_SEGMENTS = {
 XSS_PROBE_PAYLOAD = "<script>alert(1)</script>"
 
 
+def _alg_none_jwt() -> str:
+    """Unsigned (alg=none) JWT claiming an admin role.
+
+    The definitive broken-JWT probe: a server that verifies signatures
+    rejects this outright; a server that trusts claims as parsed hands
+    back the admin resource. Added by the 2026-12-03 accuracy loop —
+    the queue previously sent only "Bearer null", which a JWT endpoint
+    rejects for the wrong reason (unparseable), so a signature-less
+    trust fallacy was unreachable and graded Suspected at best.
+    """
+    import base64 as _b64
+    import json as _json
+
+    def _seg(obj) -> str:
+        raw = _json.dumps(obj, separators=(",", ":")).encode()
+        return _b64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    header = _seg({"alg": "none", "typ": "JWT"})
+    claims = _seg({"sub": "2", "username": "bob", "role": "admin", "admin": True})
+    return f"{header}.{claims}."
+
+
+# Attacker origin sent by the CORS probe: a reflecting server echoes
+# this exact value in Access-Control-Allow-Origin, which the signature
+# layer grades as proof (see detection/signature.py CORS block).
+CORS_PROBE_ORIGIN = "https://evil.example.org"
+
+
 def _select_test_queue(ep_info: Dict[str, Any], active_test_queue: List[Dict[str, Any]]):
     """Select a bounded, non-destructive probe set for an endpoint/module."""
     path = urlsplit(ep_info.get("url", "")).path.lower()
@@ -412,6 +440,8 @@ def _select_test_queue(ep_info: Dict[str, Any], active_test_queue: List[Dict[str
         # LAB-01: manual curl verified the bypass, the scanner reported
         # nothing). Credential + generic SQLi probes now ride along.
         selected = [by_type["Broken_Authentication"]]
+        if "Broken_Authentication_JWT" in by_type:
+            selected.append(by_type["Broken_Authentication_JWT"])
         if "SQL_Injection_Credential" in by_type:
             selected.append(by_type["SQL_Injection_Credential"])
         if "SQL_Injection" in by_type:
@@ -433,6 +463,17 @@ def _select_test_queue(ep_info: Dict[str, Any], active_test_queue: List[Dict[str
             selected.append(by_type["SQL_Injection_Error"])
         if "Command_Injection_Time" in by_type:
             selected.append(by_type["Command_Injection_Time"])
+
+    # CORS reflection probe rides along on (almost) every endpoint: it
+    # is a passive read with an extra Origin header, so it is safe where
+    # the baseline itself is safe. Excluded where active probing is
+    # already excluded — seed/setup endpoints (state rewrites) and CSRF
+    # candidates (state-changing forms observed, never submitted).
+    if "CORS_Misconfiguration" in by_type:
+        _last_segment = path.rsplit("/", 1)[-1]
+        if (_last_segment not in _SEED_ENDPOINT_SEGMENTS
+                and not _is_csrf_candidate(ep_info)):
+            selected.append(by_type["CORS_Misconfiguration"])
 
     if "Baseline_Inspection" not in {item["type"] for item in selected}:
         selected.append(by_type["Baseline_Inspection"])
@@ -1239,6 +1280,16 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             # no privilege_verified flag is ever set on the queue path.
             {"type": "Mass_Assignment", "payload": "{\"username\": \"probe-test\", \"password\": \"TestPass123!\", \"role\": \"admin\", \"admin\": true}", "method": "POST", "json_payload": {"username": "probe-test", "password": "TestPass123!", "role": "admin", "admin": True}, "headers": {"Content-Type": "application/json"}},
             {"type": "Broken_Authentication", "payload": "", "method": "GET", "headers": {"Authorization": "Bearer null"}},
+            # Forged unsigned JWT claiming admin (accuracy loop 2026-12-03):
+            # reaches the signature layer's Auth_Weakness branch, which
+            # Confirms only when the token actually unlocks sensitive data
+            # the unauthenticated baseline could not see.
+            {"type": "Broken_Authentication_JWT", "attack_category": "Auth_Weakness", "payload": "", "method": "GET", "headers": {"Authorization": f"Bearer {_alg_none_jwt()}"}},
+            # CORS reflection probe (accuracy loop 2026-12-03): a plain
+            # read carrying an attacker-controlled Origin. Never bound
+            # into endpoint fields (see the no-bind rule in the dispatch
+            # loop) — it must observe the endpoint as discovered.
+            {"type": "CORS_Misconfiguration", "attack_category": "CORS_Misconfiguration", "payload": "", "method": "GET", "headers": {"Origin": CORS_PROBE_ORIGIN}},
             {"type": "Baseline_Inspection", "payload": "", "method": "GET"}
         ]
 
@@ -1342,14 +1393,16 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     targets = _probe_targets(ep_info, test_method, fixed_json is not None) or [None]
                     bound_any = False
                     for target_field in targets:
-                        if test_item.get("type") == "Baseline_Inspection" and ep_info.get("query_fields") and not ep_info.get("form_fields"):
+                        if test_item.get("type") in ("Baseline_Inspection", "CORS_Misconfiguration") and ep_info.get("query_fields") and not ep_info.get("form_fields"):
                             # Passive inspection must observe the endpoint AS
                             # DISCOVERED (e.g. ?id=1). Binding the empty
                             # baseline payload blanked every query value, so
                             # the inspection graded a 404 instead of the real
                             # response and response-property checks (sensitive
                             # data, verbose errors) never saw the true body
-                            # (merge-pass audit, lab target LAB-03).
+                            # (merge-pass audit, lab target LAB-03). The CORS
+                            # probe is the same kind of passive read — only
+                            # its Origin header differs from the baseline.
                             query_params, form_data, json_payload = None, None, None
                         else:
                             query_params, form_data = _bind_payload_to_endpoint(ep_info, test_method, payload_str, target_field)
@@ -1576,6 +1629,9 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                                 signature_score=(risk_summary.get("points_breakdown") or {}).get("signature_points", 0.0),
                                 recommendation=risk_summary.get("recommendation", ""),
                                 request_payload=payload_str,
+                                # The field the payload was bound to, so
+                                # results can group attacks per parameter.
+                                parameter=req_data.get("bound_parameter", "") or "",
                                 response_status=req_data.get("status_code", 200),
                                 response_size=req_data.get("response_size", 0),
                                 response_time=req_data.get("response_time", 0.0)
