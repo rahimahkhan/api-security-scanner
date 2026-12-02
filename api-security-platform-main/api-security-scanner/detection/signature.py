@@ -149,6 +149,14 @@ class SignatureDetector:
         r"Windows\s+IP\s+Configuration"
     ]
 
+    # Parameter names that carry a file path. File-content evidence
+    # (e.g. /etc/passwd text) returned for a payload bound into one of
+    # these is file-read (LFI) evidence, not command execution.
+    FILE_PARAMETER_NAMES = frozenset({
+        "file", "filename", "filepath", "path", "page", "include",
+        "template", "doc", "document", "view", "dir", "folder",
+    })
+
     LFI_OUTPUT_PATTERNS = [
         r"root:x:0:0:",
         r"daemon:x:\d+:",
@@ -183,7 +191,14 @@ class SignatureDetector:
         r"(?i)[\"']?password[\"']?\s*[:=]\s*[\"'][^\"']+[\"']",
         r"(?i)[\"']?secret_key[\"']?\s*[:=]\s*[\"'][^\"']+[\"']",
         r"(?i)[\"']?access_token[\"']?\s*[:=]\s*[\"'][^\"']+[\"']",
-        r"(?i)[\"']?api_key[\"']?\s*[:=]\s*[\"'][^\"']+[\"']"
+        r"(?i)[\"']?api_key[\"']?\s*[:=]\s*[\"'][^\"']+[\"']",
+        # PII (merge-pass audit): the credential-only list missed personal
+        # data entirely — an unauthenticated profile response carrying a
+        # government ID matched nothing and produced no finding at all
+        # (lab target LAB-03). Patterns stay high-precision: an SSN-shaped
+        # value, or an ssn field with a value.
+        r"(?i)[\"']?ssn[\"']?\s*[:=]\s*[\"'][^\"']+[\"']",
+        r"\b\d{3}-\d{2}-\d{4}\b"
     ]
 
     def __init__(self, payloads_dir: Optional[str] = None):
@@ -411,7 +426,8 @@ class SignatureDetector:
             candidate_category = "Mass_Assignment"
             candidate_rule = "marker-backed probe"
         else:
-            if expected_category == "SQL_Injection_Credential":
+            credential_probe = expected_category == "SQL_Injection_Credential"
+            if credential_probe:
                 expected_category = "SQL_Injection"
             categories = [expected_category] if expected_category in self.REGEX_RULES else []
             # BOLA_IDOR is intentionally excluded from keyword auto-categorization:
@@ -564,6 +580,27 @@ class SignatureDetector:
                     confidence = "High"
                     points = 40
                     proof_of_concept = f"SQL Error signature matched: {matched_sql_err}"
+                elif (resp_status in [200, 201]
+                        and baseline_status in [401, 403]
+                        and re.search(r'(?i)"(access_token|refresh_token|token|session_id|jwt)"\s*:', resp_body)
+                        and not re.search(r'(?i)"(access_token|refresh_token|token|session_id|jwt)"\s*:', baseline_body)):
+                    # Auth-bypass proof (merge-pass audit, lab target LAB-01):
+                    # the invalid-credential baseline was REJECTED (401/403,
+                    # no session artifact), while the SQLi probe response was
+                    # issued a session token. The payload alone flipped
+                    # rejection into authenticated success — that is proof of
+                    # injection-driven authentication bypass, not a mere
+                    # differential. Applies to any SQLi probe category: the
+                    # generic GET probe proved the bypass in the audit while
+                    # the JSON-shaped credential probe could not reach the
+                    # form login's sink, so scoping proof to one probe type
+                    # graded identical evidence inconsistently.
+                    matched = True
+                    has_proof = True
+                    finding_status = "Confirmed"
+                    confidence = "High"
+                    points = 40
+                    proof_of_concept = "Credential SQLi tautology bypassed authentication: invalid-credential baseline was rejected, probe response issued a session token"
                 else:
                     time_gate = self._time_proof_gate("SQL_Injection", time_delta,
                                                       payload, repro_delta, repro_failed)
@@ -682,7 +719,28 @@ class SignatureDetector:
                 # (tightened gate: delay must be proportional to the injected
                 # sleep AND reproduce on a re-probe).
                 matched_cmd_sig = next((cmd_pat for cmd_pat in self.CMD_OUTPUT_PATTERNS if self._evidence_is_new(cmd_pat, resp_body, baseline_body)), None)
-                if matched_cmd_sig:
+                # File-parameter attribution (merge-pass audit): the shared
+                # /etc/passwd pattern is file-content evidence. When the
+                # payload was bound into a file/path parameter, that content
+                # came from the file-read path, not from command execution —
+                # the LFI dispatch on the same endpoint claims it. Downgrade
+                # to Suspected instead of a false Confirmed CMDi (lab target
+                # /read?file= produced a Confirmed Command_Injection purely
+                # because the CMDi probe's payload, bound into ?file=,
+                # contained the word "passwd").
+                _bound_param = str(telemetry_data.get("bound_parameter") or "").lower()
+                if (matched_cmd_sig == r"root:x:0:0:"
+                        and _bound_param in self.FILE_PARAMETER_NAMES):
+                    matched_cmd_sig = None
+                    matched = True
+                    has_proof = False
+                    finding_status = "Suspected"
+                    confidence = "Low"
+                    points = 10
+                    proof_of_concept = ("File content signature matched via a file parameter "
+                                        "— classified as Local_File_Inclusion evidence, "
+                                        "not command execution")
+                elif matched_cmd_sig:
                     matched = True
                     has_proof = True
                     finding_status = "Confirmed"

@@ -1,0 +1,24 @@
+# Ground truth for the intentionally vulnerable local target shipped at
+# the repo root (vuln_target.py, port 8765). Written from the app's own
+# source/docstring, before labeling any data. 3 planted vulnerabilities;
+# /health and / are clean by design.
+# Used by evaluation/label_dataset.py to label development data.
+items:
+  - id: VT-01
+    template: /search
+    parameter: q
+    category: XSS
+    how_verified: "vuln_target.py search(): q echoed raw into HTML response"
+    date: "2026-12-02"
+  - id: VT-02
+    template: /user
+    parameter: id
+    category: SQL_Injection
+    how_verified: "vuln_target.py user(): quote/OR in id returns 'SQL syntax error' text with HTTP 500"
+    date: "2026-12-02"
+  - id: VT-03
+    template: /go
+    parameter: url
+    category: Open_Redirect
+    how_verified: "vuln_target.py go(): unvalidated 302 redirect to the url parameter value"
+    date: "2026-12-02"

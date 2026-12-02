@@ -610,6 +610,9 @@ def results(session_id):
         "severity": f.severity,
         "finding_status": f.finding_status,
         "risk_score": f.risk_score,
+        "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
+        "ml_score": f.ml_score,
+        "lstm_score": f.lstm_score,
         "recommendation": f.recommendation,
     } for f in findings]
     grouped = group_findings(finding_dicts)
@@ -754,6 +757,7 @@ def export_report(session_id):
             "signature_triggered": f.signature_triggered,
             "ml_score": f.ml_score,
             "lstm_score": f.lstm_score,
+            "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
             "recommendation": f.recommendation,
             "response_status": f.response_status,
             "response_size": f.response_size,
@@ -820,6 +824,9 @@ def _finding_dicts(findings, fallback_url=""):
         "severity": f.severity,
         "finding_status": f.finding_status,
         "risk_score": f.risk_score,
+        "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
+        "ml_score": f.ml_score,
+        "lstm_score": f.lstm_score,
         "recommendation": f.recommendation,
     } for f in findings]
 
@@ -1157,6 +1164,7 @@ def api_get_session(session_id):
             "signature_triggered": f.signature_triggered,
             "ml_score": f.ml_score,
             "lstm_score": f.lstm_score,
+            "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
             "recommendation": f.recommendation,
             "response_status": f.response_status,
             "response_size": f.response_size,

@@ -37,11 +37,27 @@
 
 <div class="card mb-2">
     <h3>Detection layers</h3>
-    <ul style="margin-left:1.2rem; font-size:0.92rem; color:var(--text-2);">
-        <li><strong>Signature rules:</strong> {{ [(((finding.risk_score or 0.0) - (finding.ml_score or 0.0) - (finding.lstm_score or 0.0)) | round(2)), 0.0] | max }} pts</li>
-        <li><strong>ML anomaly model:</strong> {{ (finding.ml_score or 0.0) | round(2) }} pts</li>
-        <li><strong>Deep learning (LSTM):</strong> {{ (finding.lstm_score or 0.0) | round(2) }} pts</li>
-    </ul>
+    <p class="text-muted" style="font-size:0.82rem;">Real per-layer points recorded for this finding — never derived from the total score.</p>
+    {% set sig_pts = (finding.signature_score or 0.0) | round(2) %}
+    {% set ml_pts = (finding.ml_score or 0.0) | round(2) %}
+    {% set lstm_pts = (finding.lstm_score or 0.0) | round(2) %}
+    <div class="layer-rows">
+        <div class="layer-row">
+            <span class="layer-name">Layer 1 · Signature rules</span>
+            <span class="layer-bar"><span class="layer-fill layer-fill-sig" style="width: {{ [sig_pts / 40 * 100, 100] | min }}%"></span></span>
+            <span class="layer-pts">{{ sig_pts }} / 40 pts</span>
+        </div>
+        <div class="layer-row">
+            <span class="layer-name">Layer 2 · ML anomaly (Isolation Forest + ranker)</span>
+            <span class="layer-bar"><span class="layer-fill layer-fill-ml" style="width: {{ [ml_pts / 25 * 100, 100] | min }}%"></span></span>
+            <span class="layer-pts">{{ ml_pts }} / 25 pts</span>
+        </div>
+        <div class="layer-row">
+            <span class="layer-name">Layer 3 · Deep learning (response LSTM)</span>
+            <span class="layer-bar"><span class="layer-fill layer-fill-dl" style="width: {{ [lstm_pts / 15 * 100, 100] | min }}%"></span></span>
+            <span class="layer-pts">{{ lstm_pts }} / 15 pts</span>
+        </div>
+    </div>
 </div>
 
 <div class="card mb-2">

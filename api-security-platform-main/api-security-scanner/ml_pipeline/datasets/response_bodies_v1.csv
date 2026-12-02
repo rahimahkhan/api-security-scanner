@@ -598,3 +598,26 @@ User-agent: * Disallow: /deny,0,live:httpbin-robots+aug
   ""status"": ""fail""
 }",0,vampi:book-union-auth[404]+aug
 "{""status"": ""fail"", ""message"": ""Book not found!""}",0,vampi:book-union-auth[404]+aug
+"{""role"":""admin"",""token"":""admintoken123"",""user"":""admin""}
+",1,lab:login-bypass[200]
+"<html><body>Welcome, <script>alert(1)</script>!</body></html>",1,lab:xss-reflect[200]
+"PING 127.0.0.1: 1 packets transmitted
+uid=1000(app) gid=1000(app) groups=1000(app)
+",1,lab:cmdi-output[200]
+"root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+",1,lab:lfi-passwd[200]
+"{""email"":""bob@example.com"",""id"":""2"",""name"":""bob"",""ssn"":""444-55-6666""}
+",1,lab:profile-pii[200]
+"{""status"":""ok""}
+",0,lab:health[200]
+"<html><body>Welcome, &lt;script&gt;alert(1)&lt;/script&gt;!</body></html>",0,lab:comment-escaped[200]
+"{""error"":""forbidden""}
+",0,lab:profile-safe[403]
+"{""error"":""invalid credentials""}
+",0,lab:login-safe[401]
+"PING example.com: 1 packets transmitted, 1 received, 0% packet loss
+",0,lab:ping-normal[200]
+"<html><body>Welcome, hello!</body></html>",0,lab:comment-normal[200]
+"help: use the read endpoint responsibly
+",0,lab:read-safe[200]

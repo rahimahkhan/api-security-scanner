@@ -814,3 +814,52 @@ a.icon-btn:hover, .icon-btn:hover { color: #fff; background: rgba(255,255,255,0.
 
 /* ---------- How-it-works screenshots ---------- */
 .step-shot { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin-top: 1rem; box-shadow: var(--shadow); }
+
+/* ---------- Detection layer bars + live findings (merge pass) ---------- */
+.layer-rows { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.6rem; }
+.layer-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) 2fr auto; align-items: center; gap: 0.75rem; font-size: 0.9rem; }
+.layer-name { color: var(--text-2); font-weight: 600; }
+.layer-bar { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 999px; height: 10px; overflow: hidden; display: block; }
+.layer-fill { display: block; height: 100%; border-radius: 999px; }
+.layer-fill-sig { background: #0072ff; }
+.layer-fill-ml { background: #00a896; }
+.layer-fill-dl { background: #8b5cf6; }
+.layer-pts { font-weight: 700; white-space: nowrap; }
+.layer-mini { color: var(--muted); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.live-finding {
+    display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap;
+    padding: 0.55rem 0.25rem; border-bottom: 1px solid var(--border);
+    animation: liveFindingIn 0.35s ease;
+}
+.live-finding:last-child { border-bottom: none; }
+.live-finding-main { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.live-finding-score { font-weight: 800; }
+@keyframes liveFindingIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Small-screen hardening (merge pass): nothing overflows at 360px ---------- */
+html, body { overflow-x: clip; }
+img, canvas, svg, video { max-width: 100%; }
+pre, .code-block { max-width: 100%; overflow-x: auto; }
+.target-url, .page-header p, td code, .risk-card-head code { overflow-wrap: anywhere; }
+.table-card { -webkit-overflow-scrolling: touch; }
+.table-card table.data:not(.responsive-cards) { min-width: 540px; }
+.filter-tabs { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
+.filter-tab { flex: 0 0 auto; }
+.results-head, .section-header-actions { flex-wrap: wrap; gap: 0.6rem; }
+.export-buttons { flex-wrap: wrap; }
+
+@media (max-width: 720px) {
+    .layer-row { grid-template-columns: 1fr auto; }
+    .layer-bar { grid-column: 1 / -1; order: 3; }
+    .kv { grid-template-columns: 1fr; gap: 0.15rem 0; }
+    .kv dt { margin-top: 0.45rem; }
+    .public-main { padding: 2rem 1rem 3rem; }
+    .footer-grid { grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+    .auth-card { padding: 1.25rem 1rem; }
+    .live-finding { gap: 0.45rem; }
+}
+@media (max-width: 400px) {
+    .footer-grid { grid-template-columns: 1fr; }
+    .stat-grid, .summary-strip { gap: 0.55rem; }
+    .btn { padding-left: 0.9rem; padding-right: 0.9rem; }
+}

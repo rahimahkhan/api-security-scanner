@@ -56,6 +56,12 @@
         <button type="submit" class="btn btn-danger-outline" onclick="return confirm('Stop this scan? It cannot be resumed.')">⏹ Stop scan</button>
     </form>
 </div>
+<div class="card live-findings-card" id="live-findings-card">
+    <h3>Findings so far — <span id="live-findings-count">0</span> <span class="text-muted" style="font-weight:400; font-size:0.85rem;">· still testing, new results appear here live</span></h3>
+    <div id="live-findings-list">
+        <p class="text-muted" id="live-findings-empty">No findings yet — testing in progress&hellip;</p>
+    </div>
+</div>
 <script>
 (function() {
     var sessionId = {{ session_data.id }};
@@ -76,6 +82,38 @@
             text.textContent = (s.progress_stage || "Starting scan") + "\u2026";
         }
     }
+    var seenFindings = {};
+    function esc(t) {
+        return String(t == null ? "" : t).replace(/[&<>"']/g, function(c) {
+            return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
+        });
+    }
+    function renderLiveFindings(list) {
+        var box = document.getElementById("live-findings-list");
+        var count = document.getElementById("live-findings-count");
+        if (!box || !list) { return; }
+        var added = 0;
+        list.forEach(function(f) {
+            if (f.id == null || seenFindings[f.id]) { return; }
+            seenFindings[f.id] = true;
+            added += 1;
+            var empty = document.getElementById("live-findings-empty");
+            if (empty) { empty.remove(); }
+            var row = document.createElement("div");
+            row.className = "live-finding";
+            row.innerHTML =
+                '<span class="badge ' + esc(String(f.severity || "low").toLowerCase()) + '">' + esc(f.severity || "") + "</span>" +
+                '<span class="live-finding-main"><strong>' + esc(f.attack_type || "") + "</strong> " +
+                '<code>' + esc(f.url || "") + "</code></span>" +
+                '<span class="layer-mini">L1 ' + Number(f.signature_score || 0).toFixed(1) +
+                " · L2 " + Number(f.ml_score || 0).toFixed(1) +
+                " · L3 " + Number(f.lstm_score || 0).toFixed(1) + "</span>" +
+                '<span class="live-finding-score">' + Number(f.risk_score || 0).toFixed(1) + "</span>";
+            box.appendChild(row);
+        });
+        if (count) { count.textContent = Object.keys(seenFindings).length; }
+        return added;
+    }
     var timer = setInterval(function() {
         fetch("/api/sessions/" + sessionId)
             .then(function(r) {
@@ -94,11 +132,12 @@
                 }
                 var s = data.session || {};
                 renderProgress(s);
+                renderLiveFindings(data.findings || []);
                 var st = s.scan_status;
                 if (st && st !== "running") { clearInterval(timer); location.reload(); }
             })
             .catch(function() { /* keep polling through transient errors */ });
-    }, 5000);
+    }, 3000);
 })();
 </script>
 {% elif session_data.status == "failed" %}
@@ -170,7 +209,7 @@
         {% if g.fix_first %}<p class="fix-first"><strong>Fix first:</strong> {{ g.fix_first }}</p>{% endif %}
         <div class="mt-1">
             {% for v in g.vulns %}
-            {% if v.top_finding_id %}<a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Detail: {{ v.attack_type }}</a> {% endif %}
+            {% if v.top_finding_id %}<a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Detail: {{ v.attack_type }}</a> <span class="layer-mini" title="Real per-layer points of the top finding for this vulnerability">L1 {{ (v.signature_score or 0) | round(1) }} · L2 {{ (v.ml_score or 0) | round(1) }} · L3 {{ (v.lstm_score or 0) | round(1) }}</span> {% endif %}
             {% endfor %}
         </div>
     </div>
