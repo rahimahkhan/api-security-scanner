@@ -152,6 +152,75 @@ def test_jwt_alg_none_rejected_is_not_confirmed():
     assert result["has_proof"] is False
 
 
+# --- Online retest 2026-12-03 (demo.testfire.net): false Confirmed -------
+# The forged-token probe against a classic form login (POST /doLogin)
+# Confirmed an "auth bypass" that manual testing could not reproduce
+# with any payload: the probe response was just a slightly larger login
+# FAILURE page (200, size-delta differential, zero sensitive data).
+# Confirmed must require sensitive data in the probe response.
+
+_LOGIN_FAILURE_PAGE = (
+    "<html><head><title>Altoro Mutual - Login</title></head><body>"
+    "<form action=\"doLogin\" method=\"post\">"
+    "<input name=\"uid\"><input name=\"passw\" type=\"password\">"
+    "<p>Login Failed: Please verify your username and password.</p>"
+    + ("x" * 300) + "</body></html>"
+)
+
+
+def test_jwt_probe_against_form_login_failure_is_not_confirmed():
+    from main import _alg_none_jwt
+
+    result = SignatureDetector().analyze(
+        {
+            "url": "http://demo.testfire.net/doLogin",
+            "payload": "",
+            "status_code": 200,
+            "response_size": len(_LOGIN_FAILURE_PAGE),
+            "response_time": 0.2,
+            "response_headers": {"Content-Type": "text/html"},
+            "response_body": _LOGIN_FAILURE_PAGE,
+            "request_headers": {"Authorization": f"Bearer {_alg_none_jwt()}"},
+            "attack_category": "Auth_Weakness",
+        },
+        baseline_telemetry={
+            "status_code": 200,
+            "response_body": _LOGIN_FAILURE_PAGE[: len(_LOGIN_FAILURE_PAGE) - 200],
+            "response_size": len(_LOGIN_FAILURE_PAGE) - 200,
+            "response_time": 0.15,
+        },
+    )
+    assert result["attack_type"] == "Auth_Weakness"
+    assert result["finding_status"] == "Suspected"
+    assert result["has_proof"] is False
+    assert "not proven" in result["proof_of_concept"]
+
+
+def test_auth_probe_no_header_differential_only_is_not_confirmed():
+    body = "<html><body><h1>Welcome</h1>" + ("y" * 400) + "</body></html>"
+    result = SignatureDetector().analyze(
+        {
+            "url": "http://example.test/login",
+            "payload": "Bearer null",
+            "status_code": 200,
+            "response_size": len(body),
+            "response_time": 0.2,
+            "response_headers": {"Content-Type": "text/html"},
+            "response_body": body,
+            "request_headers": {},
+            "attack_category": "Auth_Weakness",
+        },
+        baseline_telemetry={
+            "status_code": 200,
+            "response_body": body[: len(body) - 200],
+            "response_size": len(body) - 200,
+            "response_time": 0.15,
+        },
+    )
+    assert result["finding_status"] != "Confirmed"
+    assert result["has_proof"] is False
+
+
 def test_auth_queue_includes_jwt_probe_and_cors_probe():
     from main import _select_test_queue
 
