@@ -299,6 +299,55 @@ def _cached_sidebar_globals(user_id, username=None):
     return recent, alert_count
 
 
+# ---------------------------------------------------------------------------
+# API resilience (online retest finding, 2026-12-03): when the database
+# layer threw during a heavy live scan, the DB-backed /api/* routes
+# (demo login, session polling) returned Flask's bare HTML 500 page.
+# JSON clients — including the results-page poller — cannot parse that,
+# so a transient database outage looked like a frozen scan. API routes
+# now always fail as JSON 503 with a retryable message; page routes keep
+# their normal error pages.
+# ---------------------------------------------------------------------------
+from werkzeug.exceptions import HTTPException
+
+
+@dashboard_bp.errorhandler(Exception)
+def _api_error_handler(exc):
+    if isinstance(exc, HTTPException):
+        if exc.code and exc.code < 500:
+            return exc
+        if request.path.startswith("/api/"):
+            logger.exception("API %s failed (HTTP %s)", request.path, exc.code)
+            return jsonify({
+                "status": "error",
+                "message": "Service temporarily unavailable — please retry in a moment.",
+            }), 503
+        return exc
+    if request.path.startswith("/api/"):
+        logger.exception("API %s raised", request.path)
+        return jsonify({
+            "status": "error",
+            "message": "Database temporarily unavailable — please retry in a moment.",
+        }), 503
+    raise exc
+
+
+# Poll-path read-amplification guard: the results page polls
+# /api/sessions/<id> every 2 s, and every poll used to stream EVERY
+# finding document from the database (on Firestore: one billed read per
+# finding per poll — a 500-finding scan polled for 10 minutes costs
+# ~75k reads). While a scan is running, polls are served from a short
+# per-session cache; progress granularity at human scale is unchanged.
+_session_payload_cache = {}
+_SESSION_PAYLOAD_TTL_SECONDS = 4.0
+
+
+def _invalidate_session_payload(session_id):
+    for k in [k for k in _session_payload_cache
+              if k.startswith(f"{session_id}:")]:
+        _session_payload_cache.pop(k, None)
+
+
 @dashboard_bp.context_processor
 def inject_globals():
     user_id = get_current_user_id()
@@ -1246,6 +1295,10 @@ def api_list_sessions():
 @dashboard_bp.route("/api/sessions/<session_id>", methods=["GET"])
 def api_get_session(session_id):
     user_id = get_current_user_id()
+    cache_key = f"{session_id}:{user_id}"
+    hit = _session_payload_cache.get(cache_key)
+    if hit and _time_module.monotonic() - hit[0] < _SESSION_PAYLOAD_TTL_SECONDS:
+        return jsonify(hit[1]), 200
     session_obj = get_session_for_user(session_id, user_id)
     if not session_obj:
         return jsonify({"status": "error", "message": "Session not found"}), 404
@@ -1279,7 +1332,7 @@ def api_get_session(session_id):
 
     endpoints_data = [{"url": ep.url, "method": ep.method} for ep in session_obj.endpoints]
 
-    return jsonify({
+    payload = {
         "status": "success",
         "session": {
             "id": session_obj.id,
@@ -1299,7 +1352,14 @@ def api_get_session(session_id):
         },
         "endpoints": endpoints_data,
         "findings": findings_data
-    }), 200
+    }
+    # Cache only while running: a completed payload is fetched once by the
+    # results-page reload flow, and caching it could serve a stale body
+    # after deletion/repair. Running payloads are the poll-amplified ones.
+    if payload["session"]["scan_status"] == "running":
+        _session_payload_cache[cache_key] = (
+            _time_module.monotonic(), payload)
+    return jsonify(payload), 200
 
 
 @dashboard_bp.route("/api/sessions/<session_id>", methods=["DELETE"])
@@ -1307,6 +1367,7 @@ def api_get_session(session_id):
 def api_delete_session(session_id):
     if not get_session_for_user(session_id, get_current_user_id()):
         return jsonify({"status": "error", "message": "Session not found"}), 404
+    _invalidate_session_payload(session_id)
     success = delete_session(session_id)
     if success:
         return jsonify({"status": "success", "message": f"Session {session_id} deleted"}), 200
