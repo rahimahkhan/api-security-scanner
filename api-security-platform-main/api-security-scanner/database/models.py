@@ -145,6 +145,12 @@ class Finding(Base):
     # field (Confirmed / Suspected / Informational).
     proof_detail = Column(Text, nullable=True, default=None)
     signature_triggered = Column(String(255), default="")
+    # Real Layer 1 (signature) points for this finding, as calculated by
+    # the risk scorer's points_breakdown (capped, trigger-gated). Stored
+    # explicitly so the UI never has to derive it from the total score
+    # (the old report page subtracted ml/lstm from risk_score, which is
+    # wrong whenever caps, weights or the proof bonus apply).
+    signature_score = Column(Float, default=0.0)
     ml_score = Column(Float, default=0.0)
     lstm_score = Column(Float, default=0.0)
     recommendation = Column(Text, nullable=True)

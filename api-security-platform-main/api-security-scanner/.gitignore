@@ -79,3 +79,9 @@ __pycache__/
 # Dataset logs (raw baseline/probe responses — may contain secrets; never commit)
 dataset-logs/
 dataset-session-*.jsonl
+
+# Trained model artifacts ARE part of the shipped scanner (Layers 2/3
+# need them out of the box); keep them tracked like the source repo does.
+!models/*.pkl
+!models/*.pt
+!models/*.json

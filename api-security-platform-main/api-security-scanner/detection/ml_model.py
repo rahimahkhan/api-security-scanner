@@ -155,6 +155,13 @@ class MLAnomalyDetector:
                 "note": "Model file missing"
             }
             result.update(self._ranker_signal(np.array([[feature_dict.get(k, 0) for k in self.FEATURE_KEYS]], dtype=float)))
+            # Deliberate contract (tests/test_ml_accuracy_improvements.py):
+            # the ranker signal is optional and bounded — with the forest
+            # missing it is still RECORDED (supervised_probability /
+            # supervised_points in the result and the points breakdown),
+            # but it does not by itself flag an anomaly or mint Layer 2
+            # points. The shipped repo always carries the forest file, so
+            # this path is a degradation edge, not the scoring path.
             return result
 
         # Extract feature vector in correct ordered array shape
@@ -180,25 +187,41 @@ class MLAnomalyDetector:
             # Calibrated 0..1 mapping (documented in the class docstring).
             normalized_score = self.anomaly_score_from_decision(decision_score)
 
-            is_anomaly = bool(decision_score < 0 or normalized_score > 0.5)
-            points = round(normalized_score * 25.0, 2)
+            # Layer 2 points wiring fix (2026-12-02, measured): the points
+            # used to come from the Isolation Forest alone, but on a fresh
+            # held-out target the supervised ranker measured PR-AUC 0.593
+            # vs the forest's 0.218 (and 0.225 on the 2026-11-27 pilot) —
+            # the stronger signal was computed and then ignored. Points now
+            # use the stronger of the two signals. anomaly_score stays the
+            # pure forest score so evaluation/measure_models.py keeps
+            # measuring the same quantity it always has.
+            ranker_prob = float(ranker_signal.get("supervised_probability", 0.0)) \
+                if ranker_signal.get("ranker_available") else 0.0
+            layer2_score = max(normalized_score, ranker_prob)
+            is_anomaly = bool(decision_score < 0 or layer2_score > 0.5)
+            points = round(layer2_score * 25.0, 2)
 
             return {
                 "is_anomaly": is_anomaly,
                 "anomaly_score": round(normalized_score, 4),
+                "layer2_score": round(layer2_score, 4),
+                "score_source": "ranker+iforest" if ranker_signal.get("ranker_available") else "iforest",
                 "points": min(points, 25.0),
                 "note": "Model prediction complete",
                 **ranker_signal,
             }
         except Exception as exc:
             logger.error(f"Error executing Isolation Forest inference: {exc}")
-            return {
+            fallback = {
                 "is_anomaly": False,
                 "anomaly_score": 0.0,
                 "points": 0,
                 "note": f"Inference error: {exc}",
                 **ranker_signal,
             }
+            # Same bounded-ranker contract as the missing-model path:
+            # signal recorded, no anomaly flag or points from it alone.
+            return fallback
 
 
 if __name__ == "__main__":

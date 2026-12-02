@@ -1,0 +1,37 @@
+# Ground truth for the second local lab target (tools/lab_target.py,
+# port 8766), written from the app's source before labeling any data.
+# Vulnerable: /login (SQLi), /comment (XSS), /api/profile (BOLA/IDOR),
+# /ping (Command_Injection), /read (Local_File_Inclusion).
+# Safe twins (/login_safe, /comment_safe, /api/profile_safe, /ping_safe,
+# /read_safe) and /health are clean by construction — probes there are
+# deliberate negatives.
+items:
+  - id: LAB-01
+    template: /login
+    category: SQL_Injection
+    how_verified: "lab_target.py login(): tautology marker in username/password returns the admin record"
+    date: "2026-12-02"
+  - id: LAB-02
+    template: /comment
+    parameter: name
+    category: XSS
+    how_verified: "lab_target.py comment(): name echoed raw into HTML"
+    date: "2026-12-02"
+  - id: LAB-03
+    template: /api/profile
+    parameter: id
+    category: BOLA_IDOR
+    how_verified: "lab_target.py profile(): no authorization check; any id returns that user's email+ssn"
+    date: "2026-12-02"
+  - id: LAB-04
+    template: /ping
+    parameter: host
+    category: Command_Injection
+    how_verified: "lab_target.py ping(): shell metacharacters in host return simulated uid= command output"
+    date: "2026-12-02"
+  - id: LAB-05
+    template: /read
+    parameter: file
+    category: Local_File_Inclusion
+    how_verified: "lab_target.py read_file(): '../' or 'passwd' in file returns /etc/passwd content"
+    date: "2026-12-02"

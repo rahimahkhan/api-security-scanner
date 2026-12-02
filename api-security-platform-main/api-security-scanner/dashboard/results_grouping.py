@@ -169,6 +169,9 @@ def group_findings(findings):
                 "severity": _norm_severity(f.get("severity")),
                 "finding_status": f.get("finding_status") or "Informational",
                 "risk_score": float(f.get("risk_score") or 0.0),
+                "signature_score": float(f.get("signature_score") or 0.0),
+                "ml_score": float(f.get("ml_score") or 0.0),
+                "lstm_score": float(f.get("lstm_score") or 0.0),
                 "recommendation": f.get("recommendation") or "",
                 "evidence_count": 0,
                 "finding_ids": [],
@@ -181,6 +184,9 @@ def group_findings(findings):
         risk = float(f.get("risk_score") or 0.0)
         if risk > v["risk_score"]:
             v["risk_score"] = risk
+            v["signature_score"] = float(f.get("signature_score") or 0.0)
+            v["ml_score"] = float(f.get("ml_score") or 0.0)
+            v["lstm_score"] = float(f.get("lstm_score") or 0.0)
             v["top_finding_id"] = f.get("id")
             if f.get("recommendation"):
                 v["recommendation"] = f.get("recommendation")
@@ -219,7 +225,18 @@ def group_findings(findings):
     for g in result:
         g["vulns"].sort(key=lambda v: (-v["score"], -v["risk_score"]))
         g["fix_first"] = _fix_first_line(g)
-    result.sort(key=lambda g: (-g["score"], -g["max_risk"], g["path"]))
+        # Advisory tiebreak (merge pass, measured): ML/DL points carry
+        # weight 0 in risk scores, but among groups tied on score+risk —
+        # the common case for Suspected findings, which all sit at the
+        # same pattern points — the group whose responses also look
+        # anomalous to Layers 2/3 ranks first. This is the triage role
+        # the models measured fit for; it never outranks proof/severity.
+        g["advisory"] = max(
+            (float(v.get("ml_score") or 0.0) + float(v.get("lstm_score") or 0.0)
+             for v in g["vulns"]),
+            default=0.0,
+        )
+    result.sort(key=lambda g: (-g["score"], -g["max_risk"], -g["advisory"], g["path"]))
 
     summary = {
         "endpoint_groups": len(result),

@@ -369,9 +369,18 @@ def _select_test_queue(ep_info: Dict[str, Any], active_test_queue: List[Dict[str
         selected = []
     elif "open_redirect" in path or "redirect" in path or "redirect" in query_fields or query_fields & _OPEN_REDIRECT_PARAMS:
         selected = [by_type["Open_Redirect"]]
-    elif re.search(r"/(register|signup|profile|account)(/|$|\?|#)", path):
+    elif re.search(r"/(register|signup|profile|account)(/|$|\?|#)", path) and (
+        ep_info.get("form_data")
+        or (ep_info.get("form_method") or "").upper() in {"POST", "PUT", "PATCH"}
+        or (ep_info.get("method") or "").upper() in {"POST", "PUT", "PATCH"}
+    ):
         # Boundary-aware: "/account" must not swallow "/accounts/123", which
-        # belongs to the BOLA branch below.
+        # belongs to the BOLA branch below. Write endpoints only (merge-pass
+        # audit): a read-only profile route (GET ?id=) previously got
+        # Mass_Assignment as its ONLY probe, so its responses were never
+        # injection-tested or exposure-checked and an IDOR-style PII leak
+        # produced no finding at all (lab target LAB-03). Read endpoints
+        # now fall through to the generic queue below.
         selected = [by_type.get("Mass_Assignment", by_type["Baseline_Inspection"])]
     elif any(token in path for token in ("/users/", "/accounts/", "/profiles/")):
         bola_items = [item for item in active_test_queue if item.get("type") == "BOLA_IDOR"]
@@ -396,7 +405,19 @@ def _select_test_queue(ep_info: Dict[str, Any], active_test_queue: List[Dict[str
     elif "/fi/" in path or "file" in path:
         selected = [by_type["Local_File_Inclusion"]]
     elif "brute" in path or "login" in path or "auth" in path:
+        # Login endpoints are the canonical SQLi target as well as an auth
+        # target. This branch used to dispatch ONLY Broken_Authentication,
+        # so a form/JSON login vulnerable to a tautology bypass was never
+        # sent an injection probe at all (merge-pass audit, lab target
+        # LAB-01: manual curl verified the bypass, the scanner reported
+        # nothing). Credential + generic SQLi probes now ride along.
         selected = [by_type["Broken_Authentication"]]
+        if "SQL_Injection_Credential" in by_type:
+            selected.append(by_type["SQL_Injection_Credential"])
+        if "SQL_Injection" in by_type:
+            selected.append(by_type["SQL_Injection"])
+        if "SQL_Injection_GET" in by_type:
+            selected.append(by_type["SQL_Injection_GET"])
     else:
         # Default queue for real-world endpoints (no path-keyword hints).
         # Previously only 3 probe types ran here; time-based SQLi and LFI are
@@ -1095,6 +1116,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                         ml_score=ml_res.get("points", 0.0),
                         lstm_score=dl_res.get("lstm_points", 0.0),
+                        signature_score=(risk_summary.get("points_breakdown") or {}).get("signature_points", 0.0),
                         recommendation=risk_summary.get("recommendation", ""),
                         request_payload=json.dumps(json_payload) if json_payload is not None else "",
                         response_status=req_data.get("status_code", 200),
@@ -1170,7 +1192,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
         active_test_queue = [
             {"type": "GraphQL_Introspection", "payload": "{ __schema { queryType { fields { name } } } }", "method": "POST", "json_payload": {"query": "{ __schema { queryType { fields { name } } } }",}, "headers": {"Content-Type": "application/json"}},
             {"type": "XXE", "payload": '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><foo>&xxe;</foo>', "method": "POST", "headers": {"Content-Type": "application/xml"}},
-            {"type": "SQL_Injection_Credential", "payload": "x' OR '1'='1", "method": "POST", "json_payload": {"email": "nobody-test@example.com", "password": "x' OR '1'='1"}, "headers": {"Content-Type": "application/json"}},
+            {"type": "SQL_Injection_Credential", "payload": "x' OR '1'='1' --", "method": "POST", "json_payload": {"email": "nobody-test@example.com", "password": "x' OR '1'='1' --"}, "headers": {"Content-Type": "application/json"}},
             {"type": "SQL_Injection", "payload": "{\"username\": \"admin' OR 1=1 --\", \"password\": \"pass\"}", "method": "POST", "headers": {"Content-Type": "application/json"}},
             {"type": "SQL_Injection_GET", "payload": "' OR 1=1 --", "method": "GET"},
             {"type": "SQL_Injection_Time", "payload": "1' AND SLEEP(5)--", "method": "GET"},
@@ -1320,11 +1342,21 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     targets = _probe_targets(ep_info, test_method, fixed_json is not None) or [None]
                     bound_any = False
                     for target_field in targets:
-                        query_params, form_data = _bind_payload_to_endpoint(ep_info, test_method, payload_str, target_field)
-                        if fixed_json is not None:
-                            json_payload = fixed_json
+                        if test_item.get("type") == "Baseline_Inspection" and ep_info.get("query_fields") and not ep_info.get("form_fields"):
+                            # Passive inspection must observe the endpoint AS
+                            # DISCOVERED (e.g. ?id=1). Binding the empty
+                            # baseline payload blanked every query value, so
+                            # the inspection graded a 404 instead of the real
+                            # response and response-property checks (sensitive
+                            # data, verbose errors) never saw the true body
+                            # (merge-pass audit, lab target LAB-03).
+                            query_params, form_data, json_payload = None, None, None
                         else:
-                            json_payload = _bind_json_payload_to_endpoint(ep_info, test_method, payload_str, target_field)
+                            query_params, form_data = _bind_payload_to_endpoint(ep_info, test_method, payload_str, target_field)
+                            if fixed_json is not None:
+                                json_payload = fixed_json
+                            else:
+                                json_payload = _bind_json_payload_to_endpoint(ep_info, test_method, payload_str, target_field)
                         headers = dict(custom_headers) if custom_headers else None
                         if json_payload is not None and headers is None:
                             headers = {"Content-Type": "application/json"}
@@ -1420,6 +1452,13 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     # signature layer sees attack_category, which a queue item may
                     # override (e.g. Command_Injection_Time -> Command_Injection).
                     req_data["attack_category"] = test_item.get("attack_category") or test_item.get("type")
+                    # The field the payload was bound to, for evidence
+                    # attribution in the signature layer (a file-content
+                    # response to a payload bound into a *file* parameter
+                    # is LFI evidence, not command execution).
+                    req_data["bound_parameter"] = dataset_bound_param(
+                        query_params, form_data, json_payload,
+                        test_method, test_url, payload_str)
                     req_data["cross_identity_probe"] = test_item.get("cross_identity_probe", False)
                     req_data["mass_assignment_probe"] = test_item.get("mass_assignment_probe", False)
                     # Pass the baseline so the ML layer can use response-differential
@@ -1534,6 +1573,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                                 proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                                 ml_score=ml_res.get("points", 0.0),
                                 lstm_score=dl_res.get("lstm_points", 0.0),
+                                signature_score=(risk_summary.get("points_breakdown") or {}).get("signature_points", 0.0),
                                 recommendation=risk_summary.get("recommendation", ""),
                                 request_payload=payload_str,
                                 response_status=req_data.get("status_code", 200),

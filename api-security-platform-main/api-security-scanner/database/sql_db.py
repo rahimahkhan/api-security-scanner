@@ -62,6 +62,11 @@ def init_db():
                 conn.execute(text("ALTER TABLE findings ADD COLUMN proof_detail TEXT"))
                 conn.commit()
                 logger.info("Migrated findings table: added proof_detail column.")
+            # Real per-layer signature points (merge pass): stored, never derived.
+            if columns and "signature_score" not in columns:
+                conn.execute(text("ALTER TABLE findings ADD COLUMN signature_score FLOAT DEFAULT 0.0"))
+                conn.commit()
+                logger.info("Migrated findings table: added signature_score column.")
             # Ensure scan_sessions.status exists for existing SQLite database.
             # Backfill as 'complete': every pre-existing row finished its scan.
             result = conn.execute(text("PRAGMA table_info(scan_sessions)"))
@@ -349,6 +354,7 @@ def save_finding(
     signature_triggered: str = "",
     ml_score: float = 0.0,
     lstm_score: float = 0.0,
+    signature_score: float = 0.0,
     recommendation: str = "",
     request_payload: str = "",
     response_status: int = 200,
@@ -369,6 +375,7 @@ def save_finding(
             signature_triggered=signature_triggered,
             ml_score=ml_score,
             lstm_score=lstm_score,
+            signature_score=signature_score,
             recommendation=recommendation,
             request_payload=request_payload,
             response_status=response_status,
