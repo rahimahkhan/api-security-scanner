@@ -3,6 +3,21 @@
 {% block title %}Scan results — Xploiter{% endblock %}
 
 {% block head %}
+{# Simple/Technical view: set the saved choice on <html> before first
+   paint so the page never flashes the wrong rendering. Default is
+   Simple (plain language) for a first visit. #}
+<script>
+try {
+    var savedView = localStorage.getItem("xploiter-results-view");
+    document.documentElement.setAttribute("data-results-view", savedView === "technical" ? "technical" : "simple");
+} catch (e) {
+    document.documentElement.setAttribute("data-results-view", "simple");
+}
+</script>
+{# The friendly-names table (dashboard/friendly_attacks.py) as JSON: the
+   live in-progress rendering reads the exact same wording the server
+   uses for the completed view, so the two can never drift apart. #}
+<script type="application/json" id="friendly-map">{{ friendly_map | tojson }}</script>
 {# Chart.js powers this page's severity/attack charts (via dashboard.js on
    DOMContentLoaded); loaded only here instead of on every app page. #}
 <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
@@ -39,6 +54,10 @@
         <h1>Scan results</h1>
         <p class="target-url">{{ session_data.target_url }}</p>
     </div>
+    <div class="view-toggle" role="group" aria-label="Results view: simple or technical">
+        <button type="button" class="view-toggle-btn" data-view-choice="simple">Simple</button>
+        <button type="button" class="view-toggle-btn" data-view-choice="technical">Technical</button>
+    </div>
     <span class="desktop-crumbs">
     <div class="export-dropdown">
         <button class="btn btn-outline" data-export-toggle type="button">Export &#9662;</button>
@@ -67,7 +86,9 @@
     </form>
 </div>
 <div class="card live-findings-card" id="live-findings-card">
-    <h3>Findings so far — <span id="live-findings-count">0</span> <span class="text-muted" style="font-weight:400; font-size:0.85rem;">· on <span id="live-endpoints-count">0</span> endpoint(s) · still testing, new results appear here live, grouped by endpoint</span></h3>
+    <h3 class="tech-only">Findings so far — <span id="live-findings-count">0</span> <span class="text-muted" style="font-weight:400; font-size:0.85rem;">· on <span id="live-endpoints-count">0</span> endpoint(s) · still testing, new results appear here live, grouped by endpoint</span></h3>
+    <h3 class="simple-only">Scanning&hellip; <span id="live-findings-count-s">0</span> findings on <span id="live-endpoints-count-s">0</span> pages so far <span class="text-muted" style="font-weight:400; font-size:0.85rem;" id="live-sev-words"></span> <span class="text-muted" style="font-weight:400; font-size:0.85rem;">· new results appear here automatically as they are found</span></h3>
+    <p class="confirmed-line simple-only" id="live-confirmed-line">Confirmed attacks: none yet</p>
     <div id="live-findings-list">
         <p class="text-muted" id="live-findings-empty">No findings yet — testing in progress&hellip;</p>
     </div>
@@ -116,10 +137,87 @@
         }
     }
     var seenFindings = {};
+    var seenList = [];   // every finding, arrival order (header + confirmed line)
     function esc(t) {
         return String(t == null ? "" : t).replace(/[&<>"']/g, function(c) {
             return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
         });
+    }
+    // Simple-view wording: the same table the server renders the
+    // completed view from (dashboard/friendly_attacks.py), embedded in
+    // the page head as #friendly-map. The fallback mirrors the Python
+    // one: title-cased name + generic sentence, never raw Snake_Case.
+    var FRIENDLY = {};
+    try { FRIENDLY = JSON.parse(document.getElementById("friendly-map").textContent) || {}; } catch (e) { FRIENDLY = {}; }
+    var GENERIC_SENTENCE = "The scanner flagged unusual behaviour on this page that does not match a standard description yet.";
+    function titleCase(t) {
+        return String(t || "").split("_").filter(Boolean).map(function(w) {
+            return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+        }).join(" ") || "Unclassified";
+    }
+    function friendlyFor(t) {
+        var e = FRIENDLY[t];
+        if (e && e.name) { return e; }
+        var n = titleCase(t);
+        return { name: n, friendly: n, sentence: GENERIC_SENTENCE };
+    }
+    function verdictFor(status) {
+        return (FRIENDLY.verdicts || {})[status] || status || "";
+    }
+    function verdictClass(status) {
+        if (status === "Confirmed") { return "status-confirmed"; }
+        if (status === "Suspected") { return "status-suspected"; }
+        return "status-info";
+    }
+    // Mirrors dashboard.friendly_attacks.found_in_text.
+    function foundInText(params) {
+        var parts = [];
+        (params || []).forEach(function(p) {
+            if (p === "path") { parts.push("the page address"); }
+            else if (p) { parts.push("the '" + p + "' input field"); }
+        });
+        if (!parts.length) { return ""; }
+        var joined = parts.length === 1 ? parts[0]
+            : parts.length === 2 ? parts[0] + " and " + parts[1]
+            : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
+        return "Found in " + joined;
+    }
+    function setText(id, value) {
+        var el = document.getElementById(id);
+        if (el) { el.textContent = value; }
+    }
+    var STATUS_RANK = { "Confirmed": 0, "Suspected": 1, "Informational": 2 };
+    function updateLiveHeaders() {
+        var total = seenList.length;
+        var eps = Object.keys(liveGroups).length;
+        setText("live-findings-count", total);
+        setText("live-endpoints-count", eps);
+        setText("live-findings-count-s", total);
+        setText("live-endpoints-count-s", eps);
+        var sevCounts = {};
+        seenList.forEach(function(f) {
+            var s = String(f.severity || "").toLowerCase();
+            if (s) { sevCounts[s] = (sevCounts[s] || 0) + 1; }
+        });
+        var words = [];
+        ["critical", "high", "medium", "low"].forEach(function(s) {
+            if (sevCounts[s]) { words.push(sevCounts[s] + " " + s); }
+        });
+        setText("live-sev-words", words.length ? "· " + words.join(" · ") : "");
+        // Supervisor line: proper names of CONFIRMED attacks only,
+        // deduplicated, first-appearance order — updated on every poll.
+        var names = [], seenTypes = {};
+        seenList.forEach(function(f) {
+            if (f.finding_status !== "Confirmed") { return; }
+            var t = String(f.attack_type || "None");
+            if (seenTypes[t]) { return; }
+            seenTypes[t] = true;
+            var n = friendlyFor(t).name;
+            if (names.indexOf(n) === -1) { names.push(n); }
+        });
+        setText("live-confirmed-line", names.length
+            ? "Confirmed attacks: " + names.join(" · ")
+            : "Confirmed attacks: none yet");
     }
     // Canonical endpoint template — mirrors dashboard/results_grouping.py:
     // object IDs in the path collapse to {id}, so /posts/1 and /posts/2
@@ -138,16 +236,49 @@
         });
         return parts.join("/") || "/";
     }
-    var liveGroups = {};   // "METHOD /path" -> {el, attacks: {type -> {row, count, maxRisk}}}
+    var liveGroups = {};   // "METHOD /path" -> {el, attacks: {type -> {row, count, maxRisk, best, status, params}}}
+    function paintLiveRow(a) {
+        // One row per (endpoint, attack): the Technical rendering (the
+        // original markup, driven by the strongest finding) and the
+        // Simple rendering (friendly title, proper name small, plain
+        // sentence, verdict in words) side by side in the DOM; CSS
+        // shows exactly one, per the page's data-results-view.
+        var f = a.best;
+        var risk = a.maxRisk;
+        var sevBadge = '<span class="badge ' + esc(String(f.severity || "low").toLowerCase()) + '">' + esc(f.severity || "") + "</span>";
+        var tech =
+            '<div class="live-finding-flex tech-only">' + sevBadge +
+            '<span class="live-finding-main"><strong>' + esc(a.attack) + "</strong>" +
+            (f.parameter ? ' <span class="layer-mini">via <code>' + esc(f.parameter) + "</code></span>" : "") +
+            ' <span class="live-attack-count"></span></span>' +
+            '<span class="layer-mini">L1 ' + Number(f.signature_score || 0).toFixed(1) +
+            " · L2 " + Number(f.ml_score || 0).toFixed(1) +
+            " · L3 " + Number(f.lstm_score || 0).toFixed(1) + "</span>" +
+            '<span class="live-finding-score">' + risk.toFixed(1) + "</span></div>";
+        var info = friendlyFor(a.attack);
+        var foundIn = foundInText(a.params);
+        var meta = foundIn;
+        if (a.count > 1) { meta += (meta ? " · " : "") + "tested " + a.count + " ways"; }
+        var simple =
+            '<div class="live-finding-flex simple-only">' + sevBadge +
+            '<span class="live-finding-main"><strong>' + esc(info.friendly) + "</strong>" +
+            ' <span class="tech-name">' + esc(info.name) + "</span>" +
+            '<span class="plain-sentence-line">' + esc(info.sentence) + "</span>" +
+            (meta ? '<span class="found-in-line">' + esc(meta) + "</span>" : "") +
+            "</span>" +
+            '<span class="' + verdictClass(a.status) + '">' + esc(verdictFor(a.status)) + "</span></div>";
+        a.row.innerHTML = tech + simple;
+        var cnt = a.row.querySelector(".live-attack-count");
+        if (cnt) { cnt.textContent = a.count > 1 ? "×" + a.count + " probes" : ""; }
+    }
     function renderLiveFindings(list) {
         var box = document.getElementById("live-findings-list");
-        var count = document.getElementById("live-findings-count");
-        var epCount = document.getElementById("live-endpoints-count");
         if (!box || !list) { return; }
         var added = 0;
         list.forEach(function(f) {
             if (f.id == null || seenFindings[f.id]) { return; }
             seenFindings[f.id] = true;
+            seenList.push(f);
             added += 1;
             var empty = document.getElementById("live-findings-empty");
             if (empty) { empty.remove(); }
@@ -171,27 +302,22 @@
                 var row = document.createElement("div");
                 row.className = "live-finding";
                 group.el.appendChild(row);
-                a = group.attacks[attack] = { row: row, count: 0, maxRisk: -1 };
+                a = group.attacks[attack] = { row: row, attack: attack, count: 0,
+                    maxRisk: -1, best: f, status: "Informational", params: [] };
             }
             a.count += 1;
             var risk = Number(f.risk_score || 0);
-            if (risk >= a.maxRisk) {
-                a.maxRisk = risk;
-                a.row.innerHTML =
-                    '<span class="badge ' + esc(String(f.severity || "low").toLowerCase()) + '">' + esc(f.severity || "") + "</span>" +
-                    '<span class="live-finding-main"><strong>' + esc(attack) + "</strong>" +
-                    (f.parameter ? ' <span class="layer-mini">via <code>' + esc(f.parameter) + "</code></span>" : "") +
-                    ' <span class="live-attack-count"></span></span>' +
-                    '<span class="layer-mini">L1 ' + Number(f.signature_score || 0).toFixed(1) +
-                    " · L2 " + Number(f.ml_score || 0).toFixed(1) +
-                    " · L3 " + Number(f.lstm_score || 0).toFixed(1) + "</span>" +
-                    '<span class="live-finding-score">' + risk.toFixed(1) + "</span>";
+            if (risk >= a.maxRisk) { a.maxRisk = risk; a.best = f; }
+            var st = f.finding_status || "Informational";
+            if ((STATUS_RANK[st] != null ? STATUS_RANK[st] : 2) <
+                (STATUS_RANK[a.status] != null ? STATUS_RANK[a.status] : 2)) {
+                a.status = st;
             }
-            var cnt = a.row.querySelector(".live-attack-count");
-            if (cnt) { cnt.textContent = a.count > 1 ? "×" + a.count + " probes" : ""; }
+            var param = String(f.parameter || "");
+            if (param && a.params.indexOf(param) === -1) { a.params.push(param); }
+            paintLiveRow(a);
         });
-        if (count) { count.textContent = Object.keys(seenFindings).length; }
-        if (epCount) { epCount.textContent = Object.keys(liveGroups).length; }
+        if (added > 0) { updateLiveHeaders(); }
         return added;
     }
     var timer = setInterval(function() {
@@ -266,7 +392,9 @@
 </div>
 
 {% if endpoint_groups %}
-<p class="text-muted mb-1" style="font-size:0.82rem; letter-spacing:0.04em; font-weight:700;">ENDPOINTS (<span class="top-risks-count">{{ endpoint_groups|length }} SHOWN</span> · ONE CARD PER ENDPOINT · {{ group_summary.attack_count }} ATTACKS · {{ group_summary.finding_count }} FINDINGS)</p>
+<p class="simple-only results-plain-head">{{ group_summary.finding_count }} finding{{ "s" if group_summary.finding_count != 1 }} on {{ endpoint_groups|length }} page{{ "s" if endpoint_groups|length != 1 }} · {{ confirmed_problems }} confirmed problem{{ "s" if confirmed_problems != 1 }} · {{ possible_problems }} possible problem{{ "s" if possible_problems != 1 }}</p>
+<p class="confirmed-line simple-only">Confirmed attacks: {{ confirmed_names|join(" · ") if confirmed_names else "none" }}</p>
+<p class="text-muted mb-1 tech-only" style="font-size:0.82rem; letter-spacing:0.04em; font-weight:700;">ENDPOINTS (<span class="top-risks-count">{{ endpoint_groups|length }} SHOWN</span> · ONE CARD PER ENDPOINT · {{ group_summary.attack_count }} ATTACKS · {{ group_summary.finding_count }} FINDINGS)</p>
 <div class="top-risks-grid endpoint-list">
     {% for g in endpoint_groups %}
     <div class="card risk-card endpoint-card" data-status="{{ g.finding_status }}">
@@ -287,7 +415,7 @@
         {% if g.fix_first %}<p class="fix-first"><strong>Fix first:</strong> {{ g.fix_first }}</p>{% endif %}
         <div class="attack-list">
             {% for v in g.vulns %}
-            <details class="attack-block" {% if loop.first %}open{% endif %}>
+            <details class="attack-block tech-only" {% if loop.first %}open{% endif %}>
                 <summary class="attack-summary">
                     <span class="badge {{ v.severity|lower }}">{{ v.severity }}</span>
                     <strong>{{ v.attack_type }}</strong>
@@ -318,6 +446,43 @@
                     {% if v.top_finding_id %}<p class="attack-detail-link"><a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Full detail: {{ v.attack_type }}</a></p>{% endif %}
                 </div>
             </details>
+            <div class="attack-block simple-attack simple-only">
+                <div class="simple-attack-head">
+                    <span class="badge {{ v.severity|lower }}">{{ v.severity }}</span>
+                    <span class="simple-attack-title">
+                        <strong>{{ v.friendly_title }}</strong>
+                        <span class="tech-name">{{ v.proper_name }}</span>
+                    </span>
+                    {% if v.finding_status == "Confirmed" %}<span class="status-confirmed">✓ {{ v.verdict_label }}</span>
+                    {% elif v.finding_status == "Suspected" %}<span class="status-suspected">! {{ v.verdict_label }}</span>
+                    {% else %}<span class="status-info">i {{ v.verdict_label }}</span>{% endif %}
+                </div>
+                <p class="plain-sentence">{{ v.plain_sentence }}</p>
+                {% if v.found_in_text or v.tested_text %}<p class="found-in">{{ v.found_in_text }}{% if v.found_in_text and v.tested_text %} · {% endif %}{{ v.tested_text }}</p>{% endif %}
+                {% if v.recommendation %}<p class="attack-fix"><strong>Fix:</strong> {{ v.recommendation }}</p>{% endif %}
+                <details class="tech-details">
+                    <summary>Technical details</summary>
+                    <div class="attack-body">
+                        {% for inst in v.instances %}
+                        <div class="instance-row">
+                            <div class="instance-head">
+                                <span>Parameter <code class="param-chip">{{ inst.parameter or "—" }}</code></span>
+                                {% if inst.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
+                                {% elif inst.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
+                                {% else %}<span class="status-info">i Informational</span>{% endif %}
+                                <span class="layer-mini">L1 {{ (inst.signature_score or 0)|round(1) }} · L2 {{ (inst.ml_score or 0)|round(1) }} · L3 {{ (inst.lstm_score or 0)|round(1) }}</span>
+                                {% if inst.response_status %}<span class="layer-mini">HTTP {{ inst.response_status }}</span>{% endif %}
+                                {% if inst.count > 1 %}<span class="layer-mini">seen in {{ inst.count }} probes</span>{% endif %}
+                                <span class="risk-score-line">{{ inst.risk_score|round(1) }}</span>
+                            </div>
+                            {% if inst.evidence %}<p class="instance-evidence">{{ inst.evidence }}</p>{% endif %}
+                            {% if inst.payload %}<p class="instance-payload">Payload: <code>{{ inst.payload }}</code></p>{% endif %}
+                        </div>
+                        {% endfor %}
+                        {% if v.top_finding_id %}<p class="attack-detail-link"><a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Full detail: {{ v.attack_type }}</a></p>{% endif %}
+                    </div>
+                </details>
+            </div>
             {% endfor %}
         </div>
     </div>
@@ -331,4 +496,29 @@
 {% if not endpoint_groups %}
 <p class="passed-line">No vulnerabilities or anomalies flagged for this session.</p>
 {% endif %}
+<script>
+(function() {
+    var KEY = "xploiter-results-view";
+    function current() {
+        return document.documentElement.getAttribute("data-results-view") === "technical" ? "technical" : "simple";
+    }
+    function paint() {
+        var cur = current();
+        document.querySelectorAll(".view-toggle-btn").forEach(function(b) {
+            var active = b.getAttribute("data-view-choice") === cur;
+            b.classList.toggle("active", active);
+            b.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+    }
+    document.querySelectorAll(".view-toggle-btn").forEach(function(b) {
+        b.addEventListener("click", function() {
+            var choice = b.getAttribute("data-view-choice") === "technical" ? "technical" : "simple";
+            document.documentElement.setAttribute("data-results-view", choice);
+            try { localStorage.setItem(KEY, choice); } catch (e) { /* storage unavailable: this page only */ }
+            paint();
+        });
+    });
+    paint();
+})();
+</script>
 {% endblock %}
