@@ -37,6 +37,10 @@ from dashboard.results_grouping import (
     severity_key
 )
 from dashboard.vuln_guide_content import GUIDE_CHECKS, get_check
+from dashboard.friendly_attacks import (
+    confirmed_attack_names, found_in_text, friendly_for, friendly_map,
+    verdict_label,
+)
 from dashboard import assistant as assistant_engine
 from core.rate_limit import rate_limited, scan_limit, assistant_limit
 from core.concurrency import request_stop
@@ -788,6 +792,25 @@ def results(session_id):
     } for f in findings]
     grouped = group_findings(finding_dicts)
     endpoint_groups = grouped["groups"]
+    # Simple-view presentation fields (2026-12-03): friendly titles,
+    # proper technical names, plain sentences, verdicts in words. The
+    # grouped data itself is untouched — these are extra display keys
+    # the Simple rendering reads; Technical view ignores them.
+    all_vulns = [v for g in endpoint_groups for v in g["vulns"]]
+    for v in all_vulns:
+        info = friendly_for(v["attack_type"])
+        v["friendly_title"] = info["friendly"]
+        v["proper_name"] = info["name"]
+        v["plain_sentence"] = info["sentence"]
+        v["verdict_label"] = verdict_label(v["finding_status"])
+        v["found_in_text"] = found_in_text(v.get("parameters") or [])
+        n = v.get("finding_count") or 0
+        v["tested_text"] = f"tested {n} ways" if n > 1 else ""
+    confirmed_names = confirmed_attack_names(all_vulns)
+    confirmed_problems = sum(
+        1 for v in all_vulns if v["finding_status"] == "Confirmed")
+    possible_problems = sum(
+        1 for v in all_vulns if v["finding_status"] == "Suspected")
     # The single scoring rule: header numbers always match history/dashboard.
     scan_summary = summarize_findings(finding_dicts)
     # "Endpoints scanned" is the discovery count stored on the session —
@@ -821,6 +844,10 @@ def results(session_id):
         scan_summary=scan_summary,
         total_endpoints=total_endpoints,
         passed_count=passed_count,
+        friendly_map=friendly_map(),
+        confirmed_names=confirmed_names,
+        confirmed_problems=confirmed_problems,
+        possible_problems=possible_problems,
     )
 
 @dashboard_bp.route("/history")

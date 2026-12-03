@@ -939,3 +939,53 @@ button[disabled] { opacity: 0.75; cursor: wait; }
 .auth-card #demo-btn { font-weight: 700; border-width: 1.5px; }
 [data-theme="dark"] .auth-card #demo-btn { color: #a9c2f8; border-color: #a9c2f8; }
 [data-theme="light"] .auth-card #demo-btn { color: #1d4ed8; border-color: #1d4ed8; }
+
+/* ---------- Simple / Technical results view (2026-12-03) ----------
+   <html data-results-view> is set before first paint from localStorage
+   (default: simple). Exactly one rendering of each finding is visible;
+   the other stays in the DOM so toggling is instant and the live poll
+   can keep updating both. */
+html:not([data-results-view="technical"]) .tech-only { display: none !important; }
+html[data-results-view="technical"] .simple-only { display: none !important; }
+.view-toggle {
+    display: inline-flex; border: 1px solid var(--border-strong);
+    border-radius: 999px; overflow: hidden; background: var(--card);
+    flex: 0 0 auto;
+}
+.view-toggle-btn {
+    border: none; background: transparent; color: var(--muted);
+    font: inherit; font-size: 0.85rem; font-weight: 700;
+    padding: 0.42rem 0.95rem; cursor: pointer;
+}
+.view-toggle-btn.active { background: var(--blue); color: #fff; }
+.confirmed-line {
+    font-size: 0.82rem; color: var(--muted); font-weight: 600;
+    margin: 0.4rem 0 0; overflow-wrap: anywhere;
+}
+.results-plain-head { font-size: 0.95rem; font-weight: 700; margin: 0 0 0.15rem; }
+.simple-attack-head {
+    display: flex; align-items: flex-start; gap: 0.6rem; flex-wrap: wrap;
+}
+.simple-attack-title { display: flex; flex-direction: column; flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.simple-attack-title strong { font-size: 0.95rem; }
+.tech-name { font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+.plain-sentence { font-size: 0.9rem; color: var(--text-2); margin: 0.45rem 0 0; }
+.found-in { font-size: 0.82rem; color: var(--muted); margin: 0.3rem 0 0; }
+.tech-details { margin-top: 0.55rem; }
+.tech-details > summary {
+    cursor: pointer; font-size: 0.82rem; font-weight: 700;
+    color: var(--muted); list-style: none;
+}
+.tech-details > summary::-webkit-details-marker { display: none; }
+.tech-details > summary::after { content: " ▾"; }
+.tech-details[open ] > summary::after { content: " ▴"; }
+/* Live rows: the row is a block; each variant carries its own flex line. */
+.live-finding { display: block; }
+.live-finding-flex {
+    display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap;
+}
+.plain-sentence-line { display: block; font-size: 0.85rem; color: var(--text-2); margin-top: 0.15rem; }
+.found-in-line { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
+@media (max-width: 720px) {
+    .live-finding-flex { gap: 0.45rem; }
+}
