@@ -24,7 +24,8 @@ from database.db import (
     get_finding_by_id, delete_session, delete_user, get_user_by_id,
     get_user_by_username, get_user_by_firebase_uid,
     get_or_create_firebase_user, update_user_name,
-    register_session_write_hook,
+    register_session_write_hook, store_finding_stats, sweep_expired_sessions,
+    begin_live_scan,
 )
 from database.models import parse_skipped_endpoints
 from dashboard.auth_validators import (
@@ -33,8 +34,8 @@ from dashboard.firebase_auth import (
     firebase_web_config, firebase_configured, verify_firebase_token,
 )
 from dashboard.results_grouping import (
-    group_findings, summarize_findings, VULN_STATUSES, TOP_RISKS_COUNT,
-    severity_key
+    build_finding_stats, group_findings, summarize_findings, VULN_STATUSES,
+    TOP_RISKS_COUNT, severity_key
 )
 from dashboard.vuln_guide_content import GUIDE_CHECKS, get_check
 from dashboard.friendly_attacks import (
@@ -150,7 +151,14 @@ def _launch_background_scan(target_url: str, user_id=None, extra_headers=None) -
     Returns the session id at once so HTTP clients never block on (or time
     out during) a long scan.
     """
+    sweep_expired_sessions()  # 24 h retention, throttled — ~free
     session_obj = save_scan_session(target_url=target_url, status="running", user_id=user_id)
+    # Activate the in-memory live entry NOW, synchronously: the worker
+    # thread takes a moment to import the pipeline and call
+    # begin_live_scan itself, and polls landing in that window must
+    # already be served from memory (zero database reads), not fall
+    # back to the stub row.
+    begin_live_scan(session_obj.id)
     _invalidate_sidebar_globals(user_id)
     thread = threading.Thread(
         target=_scan_worker,
@@ -407,6 +415,80 @@ def _session_finding_stats(session_obj):
     return stats
 
 
+def _maybe_backfill_stats(session_obj, finding_dicts):
+    """Lazy backfill of finding_stats for legacy sessions.
+
+    A session completed before the aggregates existed has them computed
+    by whichever page just had to stream its findings anyway — and
+    written back exactly once, so every later view of history,
+    dashboard and alerts reads the aggregates off the session row
+    (~1 read per listed session) instead of streaming its findings
+    again. Sessions completed under the new architecture always carry
+    stats already. Returns the stats dict, or None when not applicable
+    (running session, stats already stored, or the write failed — a
+    failed backfill must never break the page that triggered it).
+    """
+    if session_obj is None:
+        return None
+    if (getattr(session_obj, "status", None) or "complete") == "running":
+        return None
+    if _session_finding_stats(session_obj) is not None:
+        return None
+    try:
+        stats = build_finding_stats(finding_dicts)
+        if store_finding_stats(session_obj.id, json.dumps(stats)):
+            return stats
+    except Exception:
+        logger.exception("finding_stats backfill failed for session %s",
+                         getattr(session_obj, "id", "?"))
+    return None
+
+
+def _sweep_orphaned_scans() -> int:
+    """Startup sweep: fail 'running' sessions no live worker owns.
+
+    Live scans live in process memory (database/live_store) now, so a
+    restart loses them; their stub rows would otherwise show 'running'
+    until the 600 s staleness reaper notices. At startup this process
+    owns no scans yet, so any running row whose heartbeat is older than
+    the reaper's own window is an orphan — fail it honestly, now.
+    Sessions owned by a live scan in THIS process (tests, dev servers
+    creating a second app mid-scan) are skipped, and the age bar
+    matches reap_stale_scan's so the sweep never condemns a scan the
+    reaper would still consider alive. Best-effort: never breaks boot.
+    """
+    try:
+        from database import live_store
+        sessions = get_all_sessions(limit=50)
+    except Exception:
+        return 0
+    now = datetime.utcnow()
+    swept = 0
+    for s in sessions:
+        if (getattr(s, "status", None) or "") != "running":
+            continue
+        entry = live_store.get(s.id)
+        if entry is not None and entry["active"]:
+            continue
+        heartbeat = getattr(s, "updated_at", None) \
+            or getattr(s, "scan_start_time", None)
+        if heartbeat is None:
+            continue
+        if getattr(heartbeat, "tzinfo", None) is not None:
+            heartbeat = heartbeat.replace(tzinfo=None)
+        if now - heartbeat > timedelta(seconds=STALE_SCAN_AFTER_SECONDS):
+            try:
+                fail_scan_session(
+                    s.id, "Scan worker lost (application restart)")
+                request_stop(s.id)
+                swept += 1
+            except Exception:
+                pass
+    if swept:
+        logger.warning("Startup sweep failed %d orphaned scan(s)", swept)
+    return swept
+
+
 def _build_alerts(user_id, sessions=None):
     """Alert items derived from the user's recent scan sessions.
 
@@ -435,9 +517,12 @@ def _build_alerts(user_id, sessions=None):
             if stats is not None:
                 critical = stats.get("critical_any", 0)
             else:
+                _findings = get_session_findings(s.id)
                 critical = sum(
-                    1 for f in get_session_findings(s.id) if severity_key(f.severity) == "Critical"
+                    1 for f in _findings if severity_key(f.severity) == "Critical"
                 )
+                _maybe_backfill_stats(
+                    s, _finding_dicts(_findings, s.target_url))
             if critical:
                 alerts.append({
                     "id": f"critical-{s.id}", "kind": "critical", "label": "Critical",
@@ -790,6 +875,11 @@ def results(session_id):
         "request_payload": f.request_payload,
         "response_status": f.response_status,
     } for f in findings]
+    # Legacy completed session opened directly: its aggregates are
+    # computed from these dicts on other pages anyway — backfill them
+    # here too so history/dashboard stop streaming it (no-op when the
+    # session already carries stats or is still running).
+    _maybe_backfill_stats(session_data, finding_dicts)
     grouped = group_findings(finding_dicts)
     endpoint_groups = grouped["groups"]
     # Simple-view presentation fields (2026-12-03): friendly titles,
@@ -852,6 +942,7 @@ def results(session_id):
 
 @dashboard_bp.route("/history")
 def history():
+    sweep_expired_sessions()  # 24 h retention, throttled — ~free
     user_id = get_current_user_id()
     sessions = _visible_sessions()
     # Reap dead "running" scans here too, so history never shows a scan
@@ -874,13 +965,15 @@ def history():
     rows = []
     for s in sessions:
         stats = _session_finding_stats(s)
-        rows.append({
-            "session": s,
-            # Stored aggregate when present (identical numbers, zero
-            # finding reads); legacy/running sessions stream as before.
-            "summary": stats["summary"] if stats is not None else summarize_findings(
-                _finding_dicts(get_session_findings(s.id), s.target_url)),
-        })
+        if stats is not None:
+            summary = stats["summary"]
+        else:
+            _dicts = _finding_dicts(get_session_findings(s.id), s.target_url)
+            # Legacy session: this stream just paid for its aggregates —
+            # store them so every later view is ~1 read for this row.
+            backfilled = _maybe_backfill_stats(s, _dicts)
+            summary = backfilled["summary"] if backfilled else summarize_findings(_dicts)
+        rows.append({"session": s, "summary": summary})
     return render_template("history.html", rows=rows,
                            q=request.args.get("q") or "",
                            severity=severity, date=date)
@@ -1060,6 +1153,7 @@ def _current_user():
 
 @dashboard_bp.route("/dashboard")
 def dashboard():
+    sweep_expired_sessions()  # 24 h retention, throttled — ~free
     user_id = get_current_user_id()
     sessions = _visible_sessions()
     # Reap dead "running" scans here too, so the dashboard never shows a
@@ -1095,6 +1189,9 @@ def dashboard():
         for f in _fs:
             sev = severity_key(f.severity)
             severity_counts[sev] = severity_counts.get(sev, 0) + 1
+        # Legacy session: the stream above just paid for its aggregates
+        # — store them so no later view ever streams it again.
+        _maybe_backfill_stats(s, _finding_dicts(_fs, s.target_url))
 
     trend = [s for s in sessions[:10] if s.scan_start_time][::-1]
     risk_over_time = {
@@ -1140,6 +1237,7 @@ def compare():
             continue
         findings = get_session_findings(sid)
         fd = _finding_dicts(findings, s.target_url)
+        _maybe_backfill_stats(s, fd)
         compared.append({
             "session": s,
             "summary": summarize_findings(fd),

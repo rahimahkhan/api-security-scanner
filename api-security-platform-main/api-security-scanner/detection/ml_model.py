@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import math
+import threading
 from pathlib import Path
 from typing import Dict, Any, Optional
 import numpy as np
@@ -55,15 +56,43 @@ class MLAnomalyDetector:
     # Re-exported so existing callers/tests keep working.
     FEATURE_KEYS = FEATURE_KEYS
 
+    # Process-wide artifact cache (Render-crash fix, 2026-12-03): the
+    # joblib artifacts are loaded from disk ONCE per process, keyed by
+    # (path, mtime, size) so a replaced model file still reloads.
+    # Before this, every scan re-deserialized every model — the peak
+    # RSS of a scan reached ~494 MB on the 512 MB free-tier instance.
+    _artifact_cache = {}
+    _artifact_cache_lock = threading.Lock()
+
+    @classmethod
+    def _cached_load(cls, key, loader):
+        with cls._artifact_cache_lock:
+            if key not in cls._artifact_cache:
+                cls._artifact_cache[key] = loader()
+            return cls._artifact_cache[key]
+
+    @staticmethod
+    def _file_sig(path):
+        try:
+            st = Path(path).stat()
+            return (str(path), st.st_mtime_ns, st.st_size)
+        except OSError:
+            return (str(path), None, None)
+
     def __init__(self, model_path: Optional[str] = None):
         self.model_path = Path(model_path) if model_path else Path(ISOLATION_FOREST_PATH)
         self.scaler_path = self.model_path.parent / "feature_scaler.pkl"
         self.calibration_path = self.model_path.parent / "iforest_calibration.json"
         self.ranker_path = Path(TABULAR_RANKER_PATH)
-        self.model = self._load_model()
-        self.scaler = self._load_scaler()
-        self.calibration = self._load_calibration()
-        self.ranker = self._load_ranker()
+        self.model = self._cached_load(
+            ("iforest",) + self._file_sig(self.model_path), self._load_model)
+        self.scaler = self._cached_load(
+            ("scaler",) + self._file_sig(self.scaler_path), self._load_scaler)
+        self.calibration = self._cached_load(
+            ("calibration",) + self._file_sig(self.calibration_path),
+            self._load_calibration)
+        self.ranker = self._cached_load(
+            ("ranker",) + self._file_sig(self.ranker_path), self._load_ranker)
 
     def _load_model(self) -> Optional[Any]:
         if not self.model_path.exists():

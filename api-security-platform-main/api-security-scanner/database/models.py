@@ -96,6 +96,12 @@ class ScanSession(Base):
     # to count them. NULL for sessions completed before the pass — readers
     # fall back to streaming, with identical numbers.
     finding_stats = Column(Text, nullable=True)
+    # Single-document result payload (data-architecture redesign,
+    # 2026-12-03): the scan's endpoints + findings as ONE compact JSON
+    # document (database/result_payload.py), written once at completion.
+    # NULL for legacy sessions, whose findings live in the findings
+    # table — readers fall back to those rows. Deleted with the row.
+    results_payload = Column(Text, nullable=True)
 
     endpoints = relationship("Endpoint", back_populates="session", cascade="all, delete-orphan")
     findings = relationship("Finding", back_populates="session", cascade="all, delete-orphan")

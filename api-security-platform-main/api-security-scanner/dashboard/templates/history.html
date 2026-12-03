@@ -6,6 +6,7 @@
 <div class="page-header">
     <h1>Scan history</h1>
 </div>
+<p style="color:var(--muted); margin-top:-0.5rem;">History keeps the last 24 hours. Older scans are deleted automatically.</p>
 
 <form class="history-tools" method="GET" action="{{ url_for('dashboard.history') }}">
     <input type="text" name="q" placeholder="Search by target or session ID" value="{{ q or '' }}">

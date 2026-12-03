@@ -20,9 +20,9 @@ from detection.signature import SignatureDetector
 from detection.ml_model import MLAnomalyDetector
 from detection.deep_learning import DeepLearningDetector
 from detection.risk_scorer import RiskScorer
-from database.db import init_db, save_scan_session, save_endpoint, save_finding, complete_scan_session, fail_scan_session, update_scan_progress, get_session, get_session_findings, get_session_for_user, set_session_total_endpoints
+from database.db import init_db, save_scan_session, save_endpoint, save_finding, complete_scan_session, fail_scan_session, update_scan_progress, get_session, get_session_findings, get_session_for_user, set_session_total_endpoints, begin_live_scan
 from database.models import parse_skipped_endpoints
-from dashboard.results_grouping import summarize_findings, severity_key, VULN_STATUSES
+from dashboard.results_grouping import summarize_findings, severity_key, VULN_STATUSES, build_finding_stats
 from ml_pipeline.telemetry_schema import build_telemetry_record
 from config.settings import MAX_ENDPOINTS, SCAN_TIMEOUT
 from core.concurrency import (
@@ -934,6 +934,90 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
     return sig_res
 
 
+# ---------------------------------------------------------------------------
+# Detector lifecycle (Render-crash fix, 2026-12-03).
+#
+# The Layer 2/3 model files used to be loaded from disk on EVERY scan
+# (MLAnomalyDetector() + DeepLearningDetector() per run_pipeline call).
+# Measured locally: app boot peaks at ~53 MB RSS, but constructing the
+# detectors peaks at ~494 MB — on the 512 MB free-tier instance, one
+# scan's model copies left ~18 MB of headroom, and overlapping scans
+# (each holding its own copies) OOM-killed the worker. Now the
+# detectors are process-wide singletons, built lazily on the first scan
+# and reused by every later scan. If a model fails to load — including
+# MemoryError under memory pressure — the scan continues on Layer 1
+# alone with the layer marked unavailable (Layers 2/3 are advisory,
+# weight-0 by design, so no score changes; only the recorded advisory
+# points stay 0, exactly as when a model file is missing).
+# ---------------------------------------------------------------------------
+
+
+class _UnavailableMLDetector:
+    """Layer 2 stub used when the ML models cannot be loaded."""
+
+    def predict(self, feature_dict):
+        return {
+            "is_anomaly": False,
+            "anomaly_score": 0.0,
+            "points": 0,
+            "note": "Layer 2 unavailable (model load failed)",
+            "supervised_probability": 0.0,
+            "supervised_points": 0.0,
+            "ranker_available": False,
+        }
+
+
+class _UnavailableDLDetector:
+    """Layer 3 stub used when the DL model cannot be loaded."""
+
+    def analyze(self, response_body, feature_dict=None):
+        return {
+            "lstm_probability": 0.0,
+            "lstm_points": 0.0,
+            "total_layer3_points": 0.0,
+        }
+
+
+_detector_lock = threading.Lock()
+_detectors = None
+_detector_classes = None
+
+
+def _get_detectors():
+    """Process-wide (signature, ml, dl, risk_scorer) singletons.
+
+    Rebuilt only if the detector classes themselves are replaced
+    (tests monkeypatching main.MLAnomalyDetector get a fresh build).
+    ML/DL construction failures degrade to the unavailable stubs
+    instead of crashing the scan worker.
+    """
+    global _detectors, _detector_classes
+    classes = (MLAnomalyDetector, DeepLearningDetector)
+    if _detectors is not None and _detector_classes == classes:
+        return _detectors
+    with _detector_lock:
+        if _detectors is not None and _detector_classes == classes:
+            return _detectors
+        try:
+            ml_detector = MLAnomalyDetector()
+        except Exception as exc:  # includes MemoryError under pressure
+            logger.error(
+                "Layer 2 models failed to load (%s); scans continue on "
+                "Layer 1 alone with Layer 2 marked unavailable.", exc)
+            ml_detector = _UnavailableMLDetector()
+        try:
+            dl_detector = DeepLearningDetector()
+        except Exception as exc:  # includes MemoryError under pressure
+            logger.error(
+                "Layer 3 model failed to load (%s); scans continue on "
+                "Layer 1 alone with Layer 3 marked unavailable.", exc)
+            dl_detector = _UnavailableDLDetector()
+        _detectors = (SignatureDetector(), ml_detector, dl_detector,
+                      RiskScorer())
+        _detector_classes = classes
+        return _detectors
+
+
 def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: bool = False, session_id: int = None,
                  extra_headers: Optional[Dict[str, str]] = None):
     """Run the full scan pipeline.
@@ -955,6 +1039,12 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
     print("      API SECURITY & ANOMALY DETECTION PLATFORM")
     print("="*65)
     print(f" Target Base URL : {target_url}\n")
+
+    # Web-launched scan: from here the session's endpoints, findings
+    # and progress live in memory (database/live_store) and cost no
+    # database reads/writes until the terminal persist.
+    if session_id is not None:
+        begin_live_scan(session_id)
 
     # Initialize Database
     init_db()
@@ -1015,10 +1105,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
     else:
         request_engine = RequestEngine()
     response_parser = ResponseParser()
-    signature_detector = SignatureDetector()
-    ml_detector = MLAnomalyDetector()
-    dl_detector = DeepLearningDetector()
-    risk_scorer = RiskScorer()
+    signature_detector, ml_detector, dl_detector, risk_scorer = _get_detectors()
 
     # Save Session (or reuse the pre-created one for background web scans)
     if session_id is not None:
@@ -1031,6 +1118,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
         session_obj.total_endpoints_found = len(discovered_endpoints)
     else:
         session_obj = save_scan_session(target_url=target_url, total_endpoints=len(discovered_endpoints))
+        begin_live_scan(session_obj.id)
     # Progress baseline for the live "time left" banner (reset even on reuse).
     update_scan_progress(
         session_obj.id,
@@ -1741,21 +1829,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
         # once here, from the findings already in hand, and stored on the
         # session so the dashboard, history and alerts never stream every
         # finding document just to count severities/statuses.
-        _sev_counts = {"Low": 0, "Medium": 0, "High": 0, "Critical": 0}
-        for _d in _dicts:
-            _k = severity_key(_d["severity"])
-            _sev_counts[_k] = _sev_counts.get(_k, 0) + 1
-        _finding_stats = {
-            "summary": summary,
-            "severity_counts": _sev_counts,
-            "critical_vuln": sum(
-                1 for _d in _dicts
-                if severity_key(_d["severity"]) == "Critical"
-                and (_d["finding_status"] or "Informational") in VULN_STATUSES),
-            "critical_any": sum(
-                1 for _d in _dicts
-                if severity_key(_d["severity"]) == "Critical"),
-        }
+        _finding_stats = build_finding_stats(_dicts)
         complete_scan_session(
             session_id=session_obj.id,
             overall_risk_score=summary["risk_score"],

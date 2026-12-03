@@ -204,10 +204,23 @@ def _doc_to_ns(doc, extra=None):
 # Boot
 # ---------------------------------------------------------------------------
 
+_init_verified = False
+
+
 def init_db():
-    """Verify Firestore connectivity (collections are created on first write)."""
+    """Verify Firestore connectivity (collections are created on first write).
+
+    The connectivity probe runs ONCE per process: run_pipeline calls
+    init_db() at the start of every scan, and re-probing would bill one
+    read per scan for no benefit — the resilience envelope already
+    rebuilds the client if operations start failing.
+    """
+    global _init_verified
+    if _init_verified:
+        return
     db = _fs()
     list(db.collection("users").limit(1).stream())  # 1 read; fails fast on bad creds
+    _init_verified = True
     logger.info("Firestore backend ready.")
 
 
@@ -253,7 +266,22 @@ def save_scan_session(
         "user_id": user_id,
     })
     _, ref = db.collection("scan_sessions").add(data)
-    return _doc_to_ns(ref.get())
+    # The namespace is built from the data just written — re-reading the
+    # document (ref.get()) would bill a read for every scan stub.
+    return _doc_to_ns(_WrittenDoc(ref.id, data))
+
+
+class _WrittenDoc:
+    """Minimal document-snapshot shape for _doc_to_ns: a document whose
+    contents are already known locally because this process just wrote
+    them."""
+
+    def __init__(self, doc_id, data):
+        self.id = doc_id
+        self._data = data
+
+    def to_dict(self):
+        return dict(self._data)
 
 
 def _get_session_doc(session_id):
@@ -370,13 +398,14 @@ def update_user_name(user_id, name) -> bool:
 # ---------------------------------------------------------------------------
 
 def save_endpoint(session_id, url: str, method: str = "GET"):
-    _, ref = _fs().collection("endpoints").add({
+    data = {
         "session_id": str(session_id),
         "url": url,
         "method": (method or "GET").upper(),
         "created_at": _now(),
-    })
-    return _doc_to_ns(ref.get())
+    }
+    _, ref = _fs().collection("endpoints").add(data)
+    return _doc_to_ns(_WrittenDoc(ref.id, data))
 
 
 def get_session_endpoints(session_id) -> list:
@@ -576,7 +605,7 @@ def delete_session(session_id) -> bool:
     def _flush(b):
         b.commit()
 
-    for coll in ("findings", "endpoints"):
+    for coll in ("findings", "endpoints", "session_result_chunks"):
         for d in db.collection(coll).where("session_id", "==", sid).stream():
             batch.delete(d.reference)
             count += 1
@@ -604,6 +633,111 @@ def delete_user(user_id) -> bool:
         return False
     user_ref.delete()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Single-document result payloads (data-architecture redesign, 2026-12-03).
+# The dispatcher persists a live scan's whole result with ONE call at its
+# terminal transition. The payload's main part rides on the session
+# document itself; overflow (payloads over the codec's byte budget) goes
+# to session_result_chunks documents. All writes are blind updates/adds
+# — persisting a result costs ZERO reads.
+# ---------------------------------------------------------------------------
+
+def persist_scan_result(session_id, payload_str, status="complete",
+                        overall_risk_score=None, overall_severity=None,
+                        total_vulnerabilities=None, skipped_endpoints=None,
+                        finding_stats=None) -> bool:
+    """Store the result payload + terminal session fields in one update."""
+    from database import result_payload as _rp
+    db = _fs()
+    sid = str(session_id)
+    updates = {
+        "status": status,
+        "scan_end_time": _now(),
+        "updated_at": _now(),
+    }
+    if overall_risk_score is not None:
+        updates["overall_risk_score"] = overall_risk_score
+    if overall_severity is not None:
+        updates["overall_severity"] = overall_severity
+    if total_vulnerabilities is not None:
+        updates["total_vulnerabilities_found"] = total_vulnerabilities
+    if skipped_endpoints is not None:
+        from database.models import normalize_skipped_endpoints
+        updates["skipped_endpoints"] = normalize_skipped_endpoints(skipped_endpoints)
+    if finding_stats is not None:
+        updates["finding_stats"] = (
+            finding_stats if isinstance(finding_stats, str)
+            else json.dumps(finding_stats))
+    if payload_str is not None:
+        payload = _rp.parse_payload(payload_str)
+        main_str, chunks = _rp.split_payload(payload)
+        updates["results_payload"] = main_str
+        updates["results_chunks"] = len(chunks)
+        chunks_coll = db.collection("session_result_chunks")
+        # Deterministic chunk ids: a re-persist of the same session
+        # (fail after a partial terminal write) overwrites in place —
+        # no stale-chunk cleanup reads on the persist path. Chunks past
+        # the stored results_chunks count are ignored by the loader and
+        # deleted with the session.
+        for i, chunk in enumerate(chunks):
+            chunks_coll.document(f"{sid}:{i}").set(
+                {"session_id": sid, "idx": i, "data": chunk})
+    db.collection("scan_sessions").document(sid).update(updates)
+    return True
+
+
+def load_result_payload(session_id):
+    """The stored result payload string for a session, or None."""
+    from database import result_payload as _rp
+    doc = _get_session_doc(session_id)
+    if not doc.exists:
+        return None
+    data = doc.to_dict() or {}
+    main = data.get("results_payload")
+    if not main:
+        return None
+    n_chunks = int(data.get("results_chunks") or 0)
+    if n_chunks <= 0:
+        return main
+    docs = _fs().collection("session_result_chunks").where(
+        "session_id", "==", str(session_id)).stream()
+    parts = sorted(
+        ((d.to_dict() or {}).get("idx", 0), (d.to_dict() or {}).get("data", ""))
+        for d in docs)
+    # Only the first n_chunks belong to the current payload; a chunk
+    # left by an earlier, larger persist is ignored (and dies with the
+    # session's delete cascade).
+    payload = _rp.join_payload(main, [p[1] for p in parts[:n_chunks]])
+    return _rp.serialize_payload(payload)
+
+
+def update_finding_stats(session_id, finding_stats_str) -> bool:
+    """Lazy-backfill write: store finding aggregates on a legacy session."""
+    doc_ref = _fs().collection("scan_sessions").document(str(session_id))
+    try:
+        doc_ref.update({"finding_stats": finding_stats_str})
+    except Exception:
+        return False  # session gone; a failed backfill must not break reads
+    return True
+
+
+def find_expired_session_ids(cutoff, limit: int = 100) -> list:
+    """Terminal sessions completed before `cutoff` (retention sweep).
+
+    A single-field range query on scan_end_time: an empty result bills
+    one read. Running scans never carry a past scan_end_time, and the
+    status check below is a free in-Python guard on top.
+    """
+    docs = _fs().collection("scan_sessions").where(
+        "scan_end_time", "<", cutoff).limit(limit).stream()
+    out = []
+    for d in docs:
+        data = d.to_dict() or {}
+        if (data.get("status") or "complete") != "running":
+            out.append(d.id)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -638,6 +772,10 @@ _RESILIENT_OPS = (
     "delete_session",
     "set_session_total_endpoints",
     "delete_user",
+    "persist_scan_result",
+    "load_result_payload",
+    "update_finding_stats",
+    "find_expired_session_ids",
 )
 
 

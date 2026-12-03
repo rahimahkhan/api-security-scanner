@@ -130,6 +130,14 @@ def init_db():
                 conn.execute(text("ALTER TABLE scan_sessions ADD COLUMN finding_stats TEXT"))
                 conn.commit()
                 logger.info("Migrated scan_sessions table: added finding_stats column.")
+            # Single-document result payload (data-architecture redesign):
+            # the whole scan result as one JSON document on the session.
+            result = conn.execute(text("PRAGMA table_info(scan_sessions)"))
+            columns = [row[1] for row in result.fetchall()]
+            if columns and "results_payload" not in columns:
+                conn.execute(text("ALTER TABLE scan_sessions ADD COLUMN results_payload TEXT"))
+                conn.commit()
+                logger.info("Migrated scan_sessions table: added results_payload column.")
             # Email + Google OAuth columns for dashboard accounts.
             result = conn.execute(text("PRAGMA table_info(users)"))
             columns = [row[1] for row in result.fetchall()]
@@ -588,5 +596,99 @@ def delete_user(user_id) -> bool:
             db.commit()
             return True
         return False
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Single-document result payloads (data-architecture redesign, 2026-12-03).
+# The dispatcher persists a live scan's whole result with ONE call at its
+# terminal transition; the payload lives on the session row itself, so it
+# is deleted with the row and read back with it.
+# ---------------------------------------------------------------------------
+
+def persist_scan_result(session_id, payload_str, status="complete",
+                        overall_risk_score=None, overall_severity=None,
+                        total_vulnerabilities=None, skipped_endpoints=None,
+                        finding_stats=None) -> bool:
+    """Store the result payload + terminal session fields in one commit."""
+    db = SessionLocal()
+    try:
+        s = db.query(ScanSession).filter(ScanSession.id == session_id).first()
+        if not s:
+            return False
+        if payload_str is not None:
+            s.results_payload = payload_str
+        s.status = status
+        s.scan_end_time = datetime.utcnow()
+        if overall_risk_score is not None:
+            s.overall_risk_score = overall_risk_score
+        if overall_severity is not None:
+            s.overall_severity = overall_severity
+        if total_vulnerabilities is not None:
+            s.total_vulnerabilities_found = total_vulnerabilities
+        if skipped_endpoints is not None:
+            from database.models import dump_skipped_endpoints
+            s.skipped_endpoints = dump_skipped_endpoints(skipped_endpoints)
+        if finding_stats is not None:
+            s.finding_stats = (
+                finding_stats if isinstance(finding_stats, str)
+                else json.dumps(finding_stats))
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def load_result_payload(session_id):
+    """The stored result payload string for a session, or None."""
+    db = SessionLocal()
+    try:
+        try:
+            sid = int(session_id)
+        except (TypeError, ValueError):
+            return None
+        s = db.query(ScanSession).filter(ScanSession.id == sid).first()
+        return s.results_payload if s else None
+    finally:
+        db.close()
+
+
+def update_finding_stats(session_id, finding_stats_str) -> bool:
+    """Lazy-backfill write: store finding aggregates on a legacy session."""
+    db = SessionLocal()
+    try:
+        s = db.query(ScanSession).filter(ScanSession.id == session_id).first()
+        if not s:
+            return False
+        s.finding_stats = finding_stats_str
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def find_expired_session_ids(cutoff, limit: int = 100) -> list:
+    """Terminal sessions completed before `cutoff` (retention sweep).
+
+    Age is measured from completion (scan_end_time), falling back to
+    the start time for ancient rows that never recorded an end. Running
+    scans are never returned.
+    """
+    from sqlalchemy import func, or_
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(ScanSession.id)
+            .filter(or_(ScanSession.status.is_(None),
+                        ScanSession.status != "running"))
+            .filter(func.coalesce(ScanSession.scan_end_time,
+                                  ScanSession.scan_start_time) < cutoff)
+            .order_by(func.coalesce(ScanSession.scan_end_time,
+                                    ScanSession.scan_start_time))
+            .limit(limit)
+            .all()
+        )
+        return [r[0] for r in rows]
     finally:
         db.close()

@@ -138,6 +138,32 @@ def summarize_findings(finding_dicts):
 
 
 
+def build_finding_stats(finding_dicts):
+    """The denormalized per-session aggregates stored on the session at
+    completion (finding_stats): the canonical summary plus severity
+    counts and critical tallies, in the exact shape dashboard.routes
+    `_session_finding_stats` validates. Computed once — at completion
+    by the pipeline, or by the lazy backfill for legacy sessions — so
+    dashboard/history/alerts never stream findings just to count them.
+    """
+    dicts = list(finding_dicts or [])
+    severity_counts = {"Low": 0, "Medium": 0, "High": 0, "Critical": 0}
+    for d in dicts:
+        k = severity_key(d.get("severity"))
+        severity_counts[k] = severity_counts.get(k, 0) + 1
+    return {
+        "summary": summarize_findings(dicts),
+        "severity_counts": severity_counts,
+        "critical_vuln": sum(
+            1 for d in dicts
+            if severity_key(d.get("severity")) == "Critical"
+            and (d.get("finding_status") or "Informational") in VULN_STATUSES),
+        "critical_any": sum(
+            1 for d in dicts
+            if severity_key(d.get("severity")) == "Critical"),
+    }
+
+
 def _split_path(url):
     """Path without query string / fragment."""
     try:
