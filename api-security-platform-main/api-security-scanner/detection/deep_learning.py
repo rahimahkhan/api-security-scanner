@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import threading
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import torch
@@ -34,11 +35,39 @@ class DeepLearningDetector:
 
     LSTM_MAX_LEN = 512  # must match ml_pipeline/train_response_lstm.py
 
+    # Process-wide artifact cache (Render-crash fix, 2026-12-03): the
+    # LSTM weights + vocab are loaded ONCE per process, keyed by (path,
+    # mtime, size). Before this, every scan re-ran torch.load — part of
+    # why a scan's peak RSS reached ~494 MB on the 512 MB instance.
+    _artifact_cache = {}
+    _artifact_cache_lock = threading.Lock()
+
+    @classmethod
+    def _cached_load(cls, key, loader):
+        with cls._artifact_cache_lock:
+            if key not in cls._artifact_cache:
+                cls._artifact_cache[key] = loader()
+            return cls._artifact_cache[key]
+
+    @staticmethod
+    def _file_sig(path):
+        try:
+            st = Path(path).stat()
+            return (str(path), st.st_mtime_ns, st.st_size)
+        except OSError:
+            return (str(path), None, None)
+
     def __init__(self, models_dir: Optional[str] = None):
         self.models_dir = Path(models_dir) if models_dir else Path(MODELS_DIR)
 
-        self.lstm_model = self._load_lstm()
-        self.vocab = self._load_vocab()
+        self.lstm_model = self._cached_load(
+            ("lstm",) + self._file_sig(Path(RESPONSE_LSTM_PATH))
+            + self._file_sig(self.models_dir / "response_char_vocab.json"),
+            self._load_lstm)
+        self.vocab = self._cached_load(
+            ("vocab",) + self._file_sig(
+                self.models_dir / "response_char_vocab.json"),
+            self._load_vocab)
 
     def _load_vocab(self) -> Dict[str, int]:
         vocab_path = self.models_dir / "response_char_vocab.json"

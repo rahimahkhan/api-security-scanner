@@ -100,6 +100,28 @@ def create_app():
     from dashboard.routes import dashboard_bp
     app.register_blueprint(dashboard_bp)
 
+    @app.route("/healthz")
+    def healthz():
+        """Cheap liveness probe for the host's health checks: touches
+        neither the database nor the ML/DL models, so it stays fast and
+        free even while a scan is running (or the database is down)."""
+        return {"status": "ok"}, 200
+
+    # Startup sweeps (data-architecture redesign, 2026-12-03): fail
+    # scans orphaned by a previous process (their state lived in that
+    # process's memory) and delete results past the 24 h retention
+    # window. Both are best-effort and must never block boot.
+    try:
+        from dashboard.routes import _sweep_orphaned_scans
+        _sweep_orphaned_scans()
+    except Exception:
+        pass
+    try:
+        from database.db import sweep_expired_sessions
+        sweep_expired_sessions(force=True)
+    except Exception:
+        pass
+
     # Styled error pages (JSON for /api/*, app design for browsers).
     @app.errorhandler(404)
     def not_found(error):
