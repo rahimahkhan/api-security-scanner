@@ -1,0 +1,35 @@
+# Ground truth for demo.testfire.net (Altoro Mutual) — IBM/HCL's
+# deliberately vulnerable demo bank, a sanctioned public test target that
+# exists to be scanned. Written 2026-12-04 from the app's documented design
+# plus this project's own hand verification (online retest 2026-12-03,
+# manual_online_verdicts.json) and direct log evidence, BEFORE labeling
+# session 132. Only endpoints verified vulnerable are items; everything
+# else the scanner probed (static pages, /index.jsp, /admin, ...) is not
+# injectable in Altoro's design and joins as negatives. The authenticated
+# /bank/* surface was not reached by the unauthenticated scan (no pairs
+# logged), so no needs_auth exclusions are needed for session 132.
+items:
+  - id: TF-01
+    template: /search.jsp
+    parameter: query
+    category: XSS
+    how_verified: "Manual retest 2026-12-03: marker reflected raw (<script> and svg breakout in body, unescaped) — Confirmed-grade reflected XSS by design"
+    date: "2026-12-04"
+  - id: TF-02
+    template: /doLogin
+    parameter: uid
+    category: SQL_Injection
+    how_verified: "Manual retest 2026-12-03: uid=\"a'b\" and uid=\"'\" return Derby 'Syntax error: Encountered ...' text; uid=\"admin' AND '1'='1\" returns HTTP 500; balanced-quote control fails cleanly — error-based SQLi by design"
+    date: "2026-12-04"
+  - id: TF-03
+    template: /doLogin
+    parameter: passw
+    category: SQL_Injection
+    how_verified: "Same login query as TF-02 (uid/passw are the two inputs of the /doLogin form; the Derby error differential was verified on the login handler)"
+    date: "2026-12-04"
+  - id: TF-04
+    template: /sendFeedback
+    parameter: name
+    category: XSS
+    how_verified: "Session-132 log evidence: the name-field XSS probe's response body contains 'Thank you for your comments, <script>alert(1)</script>' — unescaped reflection; email_addr/subject probes in the same log do NOT reflect"
+    date: "2026-12-04"

@@ -23,7 +23,73 @@
 # 0597b78c). Sessions 17/18 ran on 9217b3b; session 18 was labeled on the
 # same tip.
 
-version: v4
+version: v5
+# v5 (2026-12-04): sessions 129-132 added (collected during the AI
+# improvement program on this VM; labeled files retained locally, never
+# committed — raw logs can contain secrets). The `corpus:` block below
+# records the Phase 1A audit and Phase 1B growth of the two shipped CSV
+# training corpora; dataset_card.py renders it into the card. Earlier
+# sessions' labeled files live in the original codespace and are not
+# present in this checkout; the card lists them for provenance and
+# counts only the files present.
+corpus:
+  audit_2026_12_04:
+    response_diff_v1_csv:
+      rows_checked: 686
+      malformed_cells: 0
+      out_of_range_cells: 0
+      exact_duplicate_vectors: 0
+      label_conflicts: 0
+      label_errors_confirmed: 0
+      findings:
+        - "Labels verified BY CONSTRUCTION against the documented builder recipe: every label=1 row matches an anomaly-template signature (42 live base pairs x 6 variants = 252); every label=0 row has zero error keywords and zero unsafe reflections; the 56 benign-attack-payload rows are consistent hard negatives (32 safe reflections, 0 unsafe, 0 error keywords)."
+        - "Derivation/leakage: the 630 recipe rows derive from ~42 live base pairs (378 benign = 42 live + 336 jitter variants; 252 anomalous = 42 x 6 template variants); 159 rows sit in near-duplicate clusters at 0.1 rounding. Effective independent samples ~98. The CSV records no group structure, so honest holdout on this corpus alone is impossible — evaluation uses the labeled JSONL sessions (leave-one-group-out)."
+        - "Provenance gaps: the raw telemetry behind the 686 rows was not retained (features cannot be recomputed for CSV rows); the 56 benign-attack-payload rows are produced by no builder in the repo."
+        - "Diversity: base traffic came from 3 public echo services only; encoded_method is constant (all GET). The 31 status-changed-but-identical-body rows are recipe-explained (26 empty-500 template, 5 jitter status flips), not errors."
+      verdict: "Trustworthy labels, shallow corpus: 0 confirmed label errors, but recipe-derived and narrow. Safe to train on; not sufficient alone — hence the growth below."
+    response_bodies_v1_csv:
+      rows_checked: 142
+      label_errors_confirmed: 0
+      both_label_body_collisions: 0
+      aug_label_mismatches: 0
+      findings:
+        - "Every label=1 body verified by content (SQL error text, unescaped reflection, sensitive dump, command output, /etc/passwd, PII record); the 4 heuristic suspects were reviewed by hand and are correct (admin token dump, uid= command output, /etc/passwd, SSN record). Every label=0 body is free of SQL-error text and unescaped reflections."
+        - "142 rows = 61 base captures + 81 declared +aug variants; only 21 positives (17 base). The 12 lab:* rows have no reproducing builder in the repo (provenance gap)."
+      verdict: "Labels trustworthy; corpus far too small on the positive side (21) — hence the growth below."
+    feature_pipeline:
+      check: "Canonical extractor recomputation on all 852 labeled session pairs (129-132): 14 of 15 features reproduce exactly on every pair; unsafe_reflection differs on 2 pairs, both explained by Content-Type headers the logs do not retain (live extraction saw text/html; offline recomputation only had the body sniff). The extractor is faithful; the logs are the lossy side."
+  growth_2026_12_04:
+    label_rule: "A pair becomes a positive only when the ground-truth join (or a sanctioned target's documented design) labels it AND label_dataset.probe_effective fires on its response; not-effective positives are excluded, never relabeled. Body positives must additionally show visible exploit evidence in the body (the v1 builder's doctrine); per-(endpoint, label) cap 40 on new body rows."
+    response_diff:
+      before: {rows: 686, benign: 434, anomalous: 252}
+      after: {rows: 4098, benign: 2551, anomalous: 1547}
+      added_by_source:
+        labeled_sessions_129_132: {rows: 843, positive: 19, note: "real scanner telemetry vs ground truth (vuln/lab/coverage targets + testfire)"}
+        lab_probe_driver: {rows: 1074, positive: 545, note: "payload libraries (project payloads/, PayloadsAllTheThings, SecLists, CSIC-extracted values) driven against the 3 local lab targets and their safe twins"}
+        dvwa_pentest_ground: {rows: 235, positive: 227, note: "DVWA at pentest-ground.com:4280, security=low, direct module captures; CSRF module not touched (changes the shared demo password)"}
+        recipe_extension: {rows: 1260, positive: 504, note: "same builder recipe as v1, 84 new live base pairs (httpbin wider surface + jsonplaceholder)"}
+      dropped: {exact_duplicates: 25, label_conflicts: 2}
+    response_bodies:
+      before: {rows: 142, benign: 121, anomalous: 21}
+      after: {rows: 563, benign: 301, anomalous: 262}
+      added_by_source:
+        labeled_sessions_129_132: {rows: 64, positive: 6}
+        lab_probe_driver: {rows: 218, positive: 122}
+        dvwa_pentest_ground: {rows: 108, positive: 98}
+        firing_range_and_benign_web: {rows: 31, positive: 15}
+      dropped: {duplicates: 100, no_visible_evidence_positives: 285, per_endpoint_cap: 213}
+    sources_and_licenses:
+      - "Local lab targets (tools/vuln_target.py at repo root, tools/lab_target.py, tools/coverage_target.py) — this project's own apps, ground truth in evaluation/."
+      - "demo.testfire.net (Altoro Mutual, IBM/HCL's deliberately vulnerable demo bank) — sanctioned public test target; ground truth in evaluation/testfire-ground-truth.yaml (hand-verified 2026-12-03/04)."
+      - "pentest-ground.com:4280 (DVWA) — public deliberately vulnerable lab, published default credentials; labels from the modules' documented design at security=low."
+      - "public-firing-range.appspot.com (Google Firing Range) — public scanner testbed; body captures only, labels from its page taxonomy (reflected = vulnerable by design; escapeHtml = safe twin)."
+      - "CSIC 2010 HTTP dataset (Spanish National Research Council) via the HuggingFace mirror vyykaaa/csic2010-soc-clean: 61,792 labeled requests (36,000 normal / 25,792 anomalous). Used ONLY as a payload-value library for lab-target probes — it has no responses, so no response features were ever fabricated from it."
+      - "PayloadsAllTheThings (MIT) and SecLists (MIT) payload lists, plus the project's own payloads/ — probe inputs against lab/sanctioned targets only."
+      - "HttpParamsDataset (Kaggle): listed in the plan but NOT used — no copy was fetchable without Kaggle account credentials; CSIC anomalous values filled the same role."
+      - "CIC-IDS2017: not used for training rows (flow-level features cannot map faithfully onto the response-differential schema); kept as an external reference only."
+      - "OWASP Juice Shop: NOT used — the project's own held-out rule (main.py DATASET_HELD_OUT) refuses dataset logging for it; it stays an untouched evaluation app."
+      - "testphp.vulnweb.com: sanctioned (Acunetix test site) but unreachable from this VM's egress proxy (connection fails, same as the 2026-12-03 retest) — no data collected from it."
+      - "Benign web bodies: read-only GETs of wikipedia.org, python.org, developer.mozilla.org, news.ycombinator.com, iana.org, jsonplaceholder.typicode.com."
 sessions:
   - id: 3
     app: fastapi
@@ -218,3 +284,43 @@ sessions:
     run_date: "2026-11-29"
     status: excluded
     reason: "Dead-target scan: the manual container crashed at Puma boot (missing tmp/pids) before the scan, health check 000, 0 endpoints, 8x Network_Error. Log deleted (dataset-session-19.jsonl), never scored or labeled. The DB session id is consumed; the real rails scan is session 20."
+  - id: 129
+    app: vuln_target
+    tier: development
+    mode: vulnerable
+    scanner_commit: unknown
+    harness_commit: fe38cb9e
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/ai-improve/data/labeled/vuln_target-labeled.jsonl
+    note: "Local lab target (repo-root vuln_target.py, port 8765) scanned during the AI improvement program; 56 pairs, 6 positive (all effective). Scanner code: the 2026-12-04 AI-program working tree — the layer scores logged in the raw file predate PR #11 and are not used for labels. Labeled on the fe38cb9e harness against evaluation/vuln-target-ground-truth.yaml."
+  - id: 130
+    app: lab_target
+    tier: development
+    mode: vulnerable
+    scanner_commit: unknown
+    harness_commit: fe38cb9e
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/ai-improve/data/labeled/lab_target-labeled.jsonl
+    note: "Local lab target (tools/lab_target.py, port 8766); 108 pairs, 9 positive (6 effective). Same scanner/harness note as session 129. Ground truth: evaluation/lab-target-ground-truth.yaml."
+  - id: 131
+    app: coverage_target
+    tier: development
+    mode: vulnerable
+    scanner_commit: unknown
+    harness_commit: fe38cb9e
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/ai-improve/data/labeled/coverage_target-labeled.jsonl
+    note: "Local lab target (tools/coverage_target.py, port 8767); 112 pairs, 6 positive (5 effective). Same scanner/harness note as session 129. Ground truth: evaluation/coverage-target-ground-truth.yaml."
+  - id: 132
+    app: testfire
+    tier: validation
+    mode: vulnerable
+    scanner_commit: unknown
+    harness_commit: dd552e6f
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/ai-improve/data/labeled/testfire-labeled.jsonl
+    note: "demo.testfire.net (Altoro Mutual, sanctioned public test target) scanned during the online retest follow-up; 576 pairs, 7 positive (2 effective), 569 negatives of real scanner telemetry against a real app. Ground truth: evaluation/testfire-ground-truth.yaml (written 2026-12-04 from the app's documented design + the 2026-12-03 hand-verified retest verdicts + session-log evidence for the sendFeedback name-field reflection). The authenticated /bank/* surface was not reached, so no needs_auth exclusions apply."
