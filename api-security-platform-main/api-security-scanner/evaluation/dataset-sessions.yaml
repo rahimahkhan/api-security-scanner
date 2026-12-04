@@ -23,7 +23,23 @@
 # 0597b78c). Sessions 17/18 ran on 9217b3b; session 18 was labeled on the
 # same tip.
 
-version: v5
+version: v6
+# v6 (2026-12-04, round 2): sessions 133-150 added — target-variety
+# expansion ordered by Zohaib ("attack different websites, add the
+# confirmed ones to the datasets, and train"). New target families:
+# WebGoat, local DVWA (low + impossible twin), bWAPP (low + high twin),
+# Mutillidae II (level 0 + level 5 twin), DVGA (easy + hardened twin),
+# DVWS, Google Firing Range; the three repo lab targets were re-scanned
+# on current code (133-135 supersede 129-131). PyGoat was substituted
+# by DVWS (PyGoat's current release runs its labs as Docker images; no
+# Docker in the collection environment). VAmPI's round-2 collection was
+# not completed and testfire's round-2 re-scan was discarded (see the
+# session notes); pentest-ground's DVWA medium tier was blocked (the
+# public instance's own database reset is broken) and testphp.vulnweb
+# .com stayed unreachable — no rows from any of those. Scoring weights
+# were NOT changed in this round: the grid search was re-run and its
+# verdict is recorded in the corpus block as pending the owner's later
+# scoring adjustment.
 # v5 (2026-12-04): sessions 129-132 added (collected during the AI
 # improvement program on this VM; labeled files retained locally, never
 # committed — raw logs can contain secrets). The `corpus:` block below
@@ -78,6 +94,41 @@ corpus:
         dvwa_pentest_ground: {rows: 108, positive: 98}
         firing_range_and_benign_web: {rows: 31, positive: 15}
       dropped: {duplicates: 100, no_visible_evidence_positives: 285, per_endpoint_cap: 213}
+  growth_2026_12_04_r2:
+    label_rule: "Same doctrine as round 1. Driver-collected pairs are labeled by the target's documented design / ground truth (never by the scanner alone); a positive enters the diff corpus only when probe_effective fires on its response; body positives must additionally show visible exploit evidence (round-1 vocabulary plus two documented dialect additions: the WebGoat user_data dump header and HSQLDB error text disclosing the raw query, and DVWS's XPath success banner). Scanner-vs-truth disagreements were logged separately (549 entries: 521 effective-probe-without-detector-proof, 28 detector-proof-on-a-design-safe-endpoint) as accuracy-loop data and never trained on. One labeling correction was made from that log: DVGA's hardened mode does NOT sanitize systemDebug/systemDiagnostics (verified live: arg '; id' still returns uid= output), so those endpoints were removed from the safe set before training."
+    response_diff:
+      before: {rows: 4098, benign: 2551, anomalous: 1547}
+      after: {rows: 5667, benign: 3435, anomalous: 2232}
+      added_by_source:
+        webgoat: {rows: 174, positive: 102, note: "OWASP WebGoat 2023.8 (local): SQLi assignments 5a/5b/8/10 + advanced 6a, canary-verified before labeling; prepared-statement mitigation lesson as safe twin. Challenge-login, XSS and XXE plans failed their canaries and were excluded, not labeled on faith."}
+        dvwa_local: {rows: 679, positive: 243, note: "Local DVWA instance: security=low vulnerable plans (sqli, blind, xss_r, exec, fi, brute) and the SAME endpoints at security=impossible as the design safe twin (390 rows, 0 positive)."}
+        bwapp: {rows: 241, positive: 82, note: "bWAPP (local): sqli_1/sqli_2 search, xss_get, commandi at security_level=0; same pages at level=2 as safe twin (124 rows, 0 positive). Legacy mysql_* pages run through a local PHP 8 compatibility shim (transport only, app logic untouched)."}
+        mutillidae: {rows: 148, positive: 70, note: "OWASP Mutillidae II (local): user-info SQLi, dns-lookup command injection, login bypass at security level 0; same pages at level 5 as safe twin (64 rows, 0 positive, 0 disagreements)."}
+        dvga: {rows: 47, positive: 32, note: "DVGA (local GraphQL app): pastes-filter SQLi (string-formatted text() in core/views.py), systemDiagnostics/systemDebug command injection, introspection; parameterized search as a by-construction safe endpoint; hardened mode contributes introspection negatives only (see the labeling correction above)."}
+        dvws: {rows: 32, positive: 8, note: "DVWS (local; PyGoat substitute): REST SQLi in /vulnerabilities/sqli/api.php path key and XPath injection in /vulnerabilities/xpath/xpath.php, both verified in the app's source and live."}
+        firing_range: {rows: 248, positive: 148, note: "Google Firing Range: /reflected/parameter/* and /reflected/url/* cases (vulnerable by design) + /reflected/escapedparameter/* controls (safe by design); the deliberately ambiguous filtered* cases were not collected."}
+      dropped: {exact_duplicates: 4, label_conflicts: 0}
+    response_bodies:
+      before: {rows: 563, benign: 301, anomalous: 262}
+      after: {rows: 1115, benign: 559, anomalous: 556}
+      added_by_source:
+        webgoat: {rows: 112, positive: 74}
+        bwapp: {rows: 126, positive: 60}
+        firing_range: {rows: 218, positive: 103}
+        dvwa_local: {rows: 46, positive: 29}
+        dvga: {rows: 36, positive: 25}
+        mutillidae: {rows: 9, positive: 3}
+        dvws: {rows: 5, positive: 0}
+      dropped: {duplicates: 115, no_visible_evidence_positives: 123, per_endpoint_cap: 4}
+    sources_and_licenses_r2:
+      - "OWASP WebGoat 2023.8, OWASP Mutillidae II, bWAPP, DVWA (digininja), DVGA (Damn Vulnerable GraphQL Application), DVWS (Damn Vulnerable Web Services) — all run LOCALLY on this VM from their public source repos; labels from each app's documented design, verified in source and live before collection."
+      - "public-firing-range.appspot.com (Google Firing Range) — sanctioned public scanner testbed; labels from its published case taxonomy."
+      - "pentest-ground.com:4280 (DVWA): round-2 medium-tier extension attempted but BLOCKED — the public instance's database reset is broken on the host side (mysqli error dropping its own database), so login was impossible; no round-2 rows. (Round-1 low-tier rows stand.)"
+      - "demo.testfire.net: round-2 re-scan produced only 9 unusable pairs (the crawl failed through this VM's egress) and was DISCARDED; session 132 remains the testfire session of record."
+      - "hackthissite.org: scanner session attempted; the crawl was still in page discovery (~7,000 endpoints) when its deadline ended it, so no pairs were logged. It has no ground truth here and would have been unlabeled disagreement data only."
+      - "testphp.vulnweb.com: retried once, still unreachable from this VM's egress — no data, as in round 1."
+      - "VAmPI: round-2 collection not completed; no VAmPI rows added (its ground truth file is unchanged)."
+      - "OWASP Juice Shop and crAPI: NOT used — the project's held-out rule (main.py refuses dataset logging for them) stands."
     sources_and_licenses:
       - "Local lab targets (tools/vuln_target.py at repo root, tools/lab_target.py, tools/coverage_target.py) — this project's own apps, ground truth in evaluation/."
       - "demo.testfire.net (Altoro Mutual, IBM/HCL's deliberately vulnerable demo bank) — sanctioned public test target; ground truth in evaluation/testfire-ground-truth.yaml (hand-verified 2026-12-03/04)."
@@ -293,6 +344,9 @@ sessions:
     run_date: "2026-12-04"
     labeled_date: "2026-12-04"
     file: /home/hatch/workspace/ai-improve/data/labeled/vuln_target-labeled.jsonl
+    status: superseded
+    superseded_by: 133
+    reason: "Same target re-scanned in round 2 on the current code (session 133); dedupe_guard keeps only the latest session per (group, mode)."
     note: "Local lab target (repo-root vuln_target.py, port 8765) scanned during the AI improvement program; 56 pairs, 6 positive (all effective). Scanner code: the 2026-12-04 AI-program working tree — the layer scores logged in the raw file predate PR #11 and are not used for labels. Labeled on the fe38cb9e harness against evaluation/vuln-target-ground-truth.yaml."
   - id: 130
     app: lab_target
@@ -303,6 +357,9 @@ sessions:
     run_date: "2026-12-04"
     labeled_date: "2026-12-04"
     file: /home/hatch/workspace/ai-improve/data/labeled/lab_target-labeled.jsonl
+    status: superseded
+    superseded_by: 134
+    reason: "Same target re-scanned in round 2 on the current code (session 134)."
     note: "Local lab target (tools/lab_target.py, port 8766); 108 pairs, 9 positive (6 effective). Same scanner/harness note as session 129. Ground truth: evaluation/lab-target-ground-truth.yaml."
   - id: 131
     app: coverage_target
@@ -313,6 +370,9 @@ sessions:
     run_date: "2026-12-04"
     labeled_date: "2026-12-04"
     file: /home/hatch/workspace/ai-improve/data/labeled/coverage_target-labeled.jsonl
+    status: superseded
+    superseded_by: 135
+    reason: "Same target re-scanned in round 2 on the current code (session 135)."
     note: "Local lab target (tools/coverage_target.py, port 8767); 112 pairs, 6 positive (5 effective). Same scanner/harness note as session 129. Ground truth: evaluation/coverage-target-ground-truth.yaml."
   - id: 132
     app: testfire
@@ -324,3 +384,153 @@ sessions:
     labeled_date: "2026-12-04"
     file: /home/hatch/workspace/ai-improve/data/labeled/testfire-labeled.jsonl
     note: "demo.testfire.net (Altoro Mutual, sanctioned public test target) scanned during the online retest follow-up; 576 pairs, 7 positive (2 effective), 569 negatives of real scanner telemetry against a real app. Ground truth: evaluation/testfire-ground-truth.yaml (written 2026-12-04 from the app's documented design + the 2026-12-03 hand-verified retest verdicts + session-log evidence for the sendFeedback name-field reflection). The authenticated /bank/* surface was not reached, so no needs_auth exclusions apply."
+  - id: 133
+    app: vuln_target
+    tier: development
+    mode: vulnerable
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/vuln_target-labeled.jsonl
+    note: "Round-2 re-scan of the repo-root lab target on the shipped code (supersedes session 129); 56 pairs, 6 positive. Ground truth: evaluation/vuln-target-ground-truth.yaml."
+  - id: 134
+    app: lab_target
+    tier: development
+    mode: vulnerable
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/lab_target-labeled.jsonl
+    note: "Round-2 re-scan (supersedes session 130); 108 pairs, 9 positive. Ground truth: evaluation/lab-target-ground-truth.yaml."
+  - id: 135
+    app: coverage_target
+    tier: development
+    mode: vulnerable
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/coverage_target-labeled.jsonl
+    note: "Round-2 re-scan (supersedes session 131); 112 pairs, 6 positive. Ground truth: evaluation/coverage-target-ground-truth.yaml."
+  - id: 136
+    app: dvga
+    tier: validation
+    mode: vulnerable
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/dvga-labeled.jsonl
+    note: "DVGA (local instance): scanner session (167 pairs, 0 positive — the scanner mostly probed the HTML UI pages, which are negatives by design) MERGED with the round-2 driver pairs against the same instance (45 pairs, 33 positive: pastes-filter SQLi, command injection, introspection) in /home/hatch/workspace/round2/labeled/dvga-driver.jsonl. One collection session for dedupe_guard purposes. Ground truth: evaluation/dvga-ground-truth.yaml (new this round, written from core/views.py and verified live before labeling)."
+  - id: 137
+    app: webgoat
+    tier: validation
+    mode: vulnerable
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/webgoat-driver.jsonl
+    note: "OWASP WebGoat 2023.8 (local), driver-collected: 180 pairs, 108 positive by documented lesson design. SQLi assignments 5a/5b/8/10 + advanced 6a canary-verified live (5a dumps user_data incl. CC_NUMBER); the SqlInjectionMitigations prepared-statement lesson is the safe twin in the same run. Challenge-login, reflected-XSS and XXE plans failed their canaries and were excluded entirely. Layer scores computed with the shipped detectors of 3085d86."
+  - id: 141
+    app: dvwa-local
+    tier: validation
+    mode: vulnerable
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/dvwa-local-driver.jsonl
+    note: "Local DVWA at security=low, driver-collected: 400 pairs, 352 positive by design (sqli, sqli_blind, xss_r, exec, fi, brute force). Same file also holds session 142."
+  - id: 142
+    app: dvwa-local
+    tier: validation
+    mode: patched
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/dvwa-local-driver.jsonl
+    note: "Local DVWA at security=impossible — the SAME endpoints as session 141 under DVWA's documented hardened design: 390 pairs, 0 positive, 0 detector disagreements. The self-twin of session 141 (one group: dvwa-local)."
+  - id: 143
+    app: bwapp
+    tier: validation
+    mode: vulnerable
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/bwapp-driver.jsonl
+    note: "bWAPP (local) at security_level=0, driver-collected: 184 pairs, 149 positive by design (sqli_1/sqli_2 search, xss_get, commandi — all verified in source and live). Same file also holds session 148. Exact-duplicate pairs from a crashed first run were removed (616 -> 308 records across both sessions)."
+  - id: 148
+    app: bwapp
+    tier: validation
+    mode: patched
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/bwapp-driver.jsonl
+    note: "bWAPP at security_level=2 — the same pages as session 143 under bWAPP's documented protections: 124 pairs, 0 positive."
+  - id: 144
+    app: mutillidae
+    tier: validation
+    mode: vulnerable
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/mutillidae-driver.jsonl
+    note: "OWASP Mutillidae II (local) at security level 0, driver-collected: 85 pairs, 70 positive by design (user-info SQLi, dns-lookup command injection, login bypass). Same file also holds session 149."
+  - id: 149
+    app: mutillidae
+    tier: validation
+    mode: patched
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/mutillidae-driver.jsonl
+    note: "Mutillidae at security level 5 (the app's hardened tier): 64 pairs, 0 positive, 0 disagreements."
+  - id: 145
+    app: dvws
+    tier: validation
+    mode: vulnerable
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/dvws-driver.jsonl
+    note: "DVWS (local; the PyGoat substitute), driver-collected: 40 pairs, 16 positive by design (REST SQLi path key, XPath login injection — both source- and live-verified; the users table was seeded locally per the schema the code queries, as DVWS ships no dump)."
+  - id: 146
+    app: dvga
+    tier: validation
+    mode: patched
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/dvga-driver.jsonl
+    note: "DVGA hardened mode (servermode.hardened=1), driver-collected: 3 introspection pairs, 0 positive (introspection is disabled in hardened mode by design). Command-injection endpoints were REMOVED from this safe set after live verification showed hardened mode does not sanitize them (see the corpus block's labeling correction)."
+  - id: 150
+    app: firing-range
+    tier: validation
+    mode: vulnerable
+    collection: driver
+    scanner_commit: 3085d86
+    harness_commit: 3085d86
+    run_date: "2026-12-04"
+    labeled_date: "2026-12-04"
+    file: /home/hatch/workspace/round2/labeled/firing-range-driver.jsonl
+    note: "Google Firing Range (public scanner testbed), driver-collected at a polite rate: 248 pairs, 148 positive by the app's own case taxonomy (reflected/parameter/* and reflected/url/* vulnerable; reflected/escapedparameter/* the safe controls, included in this same session file as design negatives). 14 detector-proof-vs-design disagreements on the escaped controls were logged as accuracy-loop data; labels stayed with the design. Exact-duplicate pairs from a re-run were removed (496 -> 248 records)."
