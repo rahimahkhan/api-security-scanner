@@ -12,8 +12,7 @@ EXPECTED_ARTIFACTS = [
     "tabular_ranker.pkl",
     "isolation_forest.pkl",
     "feature_scaler.pkl",
-    "response_lstm.pt",
-    "response_char_vocab.json",
+    "response_body_model.pkl",
     "model_manifest.json",
 ]
 

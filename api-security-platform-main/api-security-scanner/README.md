@@ -1,6 +1,6 @@
 # Xploiter — API Security Platform
 
-An API security scanner with a web dashboard (**Xploiter**), built with **Python 3.12**, **Flask**, **scikit-learn (Isolation Forest + tabular ranker)**, **PyTorch (response-body LSTM)** and **SQLAlchemy / Cloud Firestore**. It scans live API targets without requiring an OpenAPI document: it discovers endpoints, replays bounded non-destructive probes, and grades every result through a strict proof gate — a finding is only **Confirmed** when the response itself proves the vulnerability (error signature, verbatim reflection, reproduced timing delay, session-token auth bypass, file/command output). Everything else is honestly labelled **Suspected** or **Informational**.
+An API security scanner with a web dashboard (**Xploiter**), built with **Python 3.12**, **Flask**, **scikit-learn (Isolation Forest + tabular ranker + response-body text model)** and **SQLAlchemy / Cloud Firestore**. It scans live API targets without requiring an OpenAPI document: it discovers endpoints, replays bounded non-destructive probes, and grades every result through a strict proof gate — a finding is only **Confirmed** when the response itself proves the vulnerability (error signature, verbatim reflection, reproduced timing delay, session-token auth bypass, file/command output). Everything else is honestly labelled **Suspected** or **Informational**.
 
 This repository is the merged, fixed version of two codebases (see [What this version fixes](#what-this-version-fixes)).
 
@@ -39,7 +39,7 @@ Every finding stores **all three layer scores in the database** (`signature_scor
 
 1. **Layer 1 — Signature engine** (drives the risk score, cap 40 of the signature points): deterministic rules + proof verifiers over responses — SQL error signatures, verbatim XSS reflection, command/file output signatures, credential-bypass proof, sensitive-data exposure (credentials **and PII**, e.g. SSNs), verbose errors, BOLA cross-identity checks, missing-header hygiene.
 2. **Layer 2 — ML anomaly** (advisory, displayed 0–25): 15 response-differential features (`response-diff-14-v1`, `ml_pipeline/feature_extractor.py`) scored by an **Isolation Forest** and a **supervised tabular ranker**. The displayed Layer 2 score is the stronger of the two signals (see accuracy notes — the ranker measures far above the forest, and previously its signal was recorded but never used for the score).
-3. **Layer 3 — Deep learning** (advisory, displayed 0–15): a character-level **LSTM over response bodies** (exploit-effect vs normal). A response-body autoencoder was removed in 2026-11 after measuring at chance (PR-AUC ≈ 0.12 vs 0.12 chance on fresh data) and stays removed.
+3. **Layer 3 — Response-body text model** (advisory, displayed 0–15): a character n-gram **TF-IDF + logistic-regression model over response bodies** (exploit-effect vs normal). It replaced a PyTorch character LSTM on 2026-12-04: on the grouped holdout the light model scored accuracy 0.966 vs the LSTM's 0.862 (same split), and removing the torch runtime cut the scanner's peak memory from ~496 MB to ~182 MB on the 512 MB production instance class. The LSTM trainer remains in `ml_pipeline/` as an offline comparison only. A response-body autoencoder was removed in 2026-11 after measuring at chance (PR-AUC ≈ 0.12 vs 0.12 chance on fresh data) and stays removed.
 
 **Why Layers 2–3 are advisory (weight 0 in the risk score):** on the labeled pilot (n=429 unseen apps), adding ML/DL points to the signature score *lowered* ranking quality (signature alone PR-AUC 0.751; signature+ML 0.730; shipped total 0.768; effective-only signature 0.909). So the risk score is proof-driven, and the models do what they measurably do best: **triage** — Suspected groups tied on score are ordered by their combined ML+DL advisory signal in the results view.
 
@@ -64,7 +64,7 @@ What was wrong and what changed:
 Retrain commands (artifacts land in `models/`):
 
 ```bash
-python -m ml_pipeline.train_response_lstm          # Layer 3
+python -m ml_pipeline.train_response_body_model  # Layer 3 (light, no torch)
 python evaluation/retrain.py <labeled.jsonl>       # Layer 2 compare/retrain harness
 ```
 
@@ -121,13 +121,14 @@ Gaps found in the upstream codebase during the merge audit → the fix in this v
 | 12 | Responsive gaps at phone width (wide tables, filter bars, layer rows) | CSS hardening pass: no-overflow guards, touch-scrolling table cards, single-column reflows | Headless Chromium at 360px: 21/21 screens, zero horizontal overflow |
 | 13 | *(from the other predecessor repo)* No trained models at all (Layers 2–3 always 0), synchronous scans with a blank wait, no Firestore backend, no background progress/ETA, no evaluation harness | All supplied by the merge base and completed by rows 1–12 | This README + test suite (378+ tests) |
 | 14 | Results read as raw detector output (`SQL_Injection`, `via q ×2 probes`, `L1 10.0 · L2 22.7 · L3 0.1`, the same 10.0 on every row) — unreadable to a non-technical reader, and the verdict (is it real?) buried | Simple/Technical toggle on the results page (live in-progress view + completed grouped view), Simple by default and remembered per browser: friendly title + one plain sentence per attack, the proper technical name kept small underneath, verdict in words (“Confirmed problem” / “Possible problem — needs a manual check”), “Found in the ‘q’ input field”, scores/probes/evidence moved under a “Technical details” expander, and a supervisor line — “Confirmed attacks: SQL Injection · Cross-Site Scripting (XSS) · …” — naming the confirmed attacks in proper terms, updated live while scanning. Wording lives in one place (`dashboard/friendly_attacks.py`) shared by the server render and the live JS; Technical view is the original rendering, unchanged | `tests/test_friendly_attacks.py` (mapping completeness enumerated from the codebase itself, confirmed-line logic, rendered page + live data path); headless Chromium screenshots at 360px and desktop, zero horizontal overflow |
+| 15 | Layer 3's PyTorch LSTM made the whole runtime carry torch (~440 MB resident; scan peak ~496 MB on the 512 MB production instance) — a standing OOM/crash risk for a 116 KB model | Layer 3 serving replaced with a light char n-gram TF-IDF + logistic-regression response-body model (joblib, scikit-learn only); torch removed from `requirements.txt` and from every runtime import path; the LSTM trainer stays offline for comparisons. Grouped-holdout bake-off on the body corpus: light model accuracy 0.966 / repeated-split mean 0.919 vs the LSTM's 0.862 on the shipped split; sanity gates enforced at train time | `models/response_body_model_metrics.json`; memory profile (boot 379 → 75 MB, scan peak 496 → 182 MB); `tests/test_deep_learning.py` incl. a subprocess test asserting `torch` is never imported by the serving path |
 
 ---
 
 ## Datasets
 
 - `ml_pipeline/datasets/response_diff_v1.csv` — 686 (baseline, probe) response pairs (434 benign, 252 anomalous) used to train the Isolation Forest + ranker (`ml_pipeline/build_response_dataset.py`, `ml_pipeline/train_csic.py`).
-- `ml_pipeline/datasets/response_bodies_v1.csv` — 142 captured response bodies (121 benign, 21 anomalous) used to train the Layer 3 LSTM (`ml_pipeline/build_response_body_dataset.py`, `ml_pipeline/train_response_lstm.py`).
+- `ml_pipeline/datasets/response_bodies_v1.csv` — 142 captured response bodies (121 benign, 21 anomalous) used to train the Layer 3 response-body text model (`ml_pipeline/build_response_body_dataset.py`, `ml_pipeline/train_response_body_model.py`).
 - `evaluation/` — ground-truth YAMLs for 15+ apps, `label_dataset.py`, `measure_models.py`, `score_scan.py`, `retrain.py`, methodology notes.
 
 ## Test targets

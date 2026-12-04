@@ -2,7 +2,7 @@
 Preflight environment checker for API Security Platform.
 
 Checks performed:
- - Required model artifacts (Isolation Forest, LSTM, char vocab, scalers)
+ - Required model artifacts (Isolation Forest, response-body model, scalers)
  - .env SECRET_KEY configuration security
  - docker-compose volume mounts that may mask container-packaged models
 
@@ -27,7 +27,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from config.settings import MODELS_DIR, ISOLATION_FOREST_PATH, RESPONSE_LSTM_PATH
+from config.settings import MODELS_DIR, ISOLATION_FOREST_PATH, RESPONSE_BODY_MODEL_PATH
 from config.settings import BASE_DIR, SECRET_KEY as SETTINGS_SECRET_KEY
 
 # Values that must never be accepted as a production SECRET_KEY. This includes
@@ -43,8 +43,7 @@ INSECURE_SECRET_VALUES = {
 
 CRITICAL_MODEL_FILES = [
     ISOLATION_FOREST_PATH,
-    RESPONSE_LSTM_PATH,
-    os.path.join(MODELS_DIR, "response_char_vocab.json")
+    RESPONSE_BODY_MODEL_PATH,
 ]
 
 OPTIONAL_MODEL_FILES = [
@@ -54,13 +53,13 @@ OPTIONAL_MODEL_FILES = [
 
 def check_model_artifacts(models_dir: Optional[str] = None,
                           isolation_forest_path: Optional[str] = None,
-                          lstm_path: Optional[str] = None) -> Dict[str, Any]:
+                          body_model_path: Optional[str] = None) -> Dict[str, Any]:
     """Check presence of required and optional model artifacts.
     Returns a dict with keys: missing_critical, missing_optional, present_files
     """
     models_dir = models_dir or MODELS_DIR
     isolation_forest_path = isolation_forest_path or ISOLATION_FOREST_PATH
-    lstm_path = lstm_path or RESPONSE_LSTM_PATH
+    body_model_path = body_model_path or RESPONSE_BODY_MODEL_PATH
 
     # Resolve paths relative to BASE_DIR if not absolute
     def resolve(p: str) -> str:
@@ -71,8 +70,7 @@ def check_model_artifacts(models_dir: Optional[str] = None,
 
     resolved = {
         "isolation_forest": resolve(isolation_forest_path),
-        "lstm": resolve(lstm_path),
-        "response_char_vocab": resolve(os.path.join(models_dir, "response_char_vocab.json")),
+        "response_body_model": resolve(body_model_path),
         "feature_scaler": resolve(os.path.join(models_dir, "feature_scaler.pkl")),
     }
 
@@ -80,7 +78,7 @@ def check_model_artifacts(models_dir: Optional[str] = None,
     missing_optional = []
     present_files = []
 
-    for key in ["isolation_forest", "lstm", "response_char_vocab"]:
+    for key in ["isolation_forest", "response_body_model"]:
         if not Path(resolved[key]).exists():
             missing_critical.append(resolved[key])
         else:
@@ -162,8 +160,8 @@ def run_preflight(models_dir: Optional[str] = None,
     # If a models_dir override is provided, ensure the specific expected artifact paths point inside it
     if models_dir:
         isolation_path = os.path.join(models_dir, "isolation_forest.pkl")
-        lstm_path = os.path.join(models_dir, "response_lstm.pt")
-        results = check_model_artifacts(models_dir=models_dir, isolation_forest_path=isolation_path, lstm_path=lstm_path)
+        body_model_path = os.path.join(models_dir, "response_body_model.pkl")
+        results = check_model_artifacts(models_dir=models_dir, isolation_forest_path=isolation_path, body_model_path=body_model_path)
     else:
         results = check_model_artifacts(models_dir=models_dir)
 

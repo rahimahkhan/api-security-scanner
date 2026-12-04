@@ -11,12 +11,15 @@ Artifacts written to the models directory:
       training decision_function values; anchors the anomaly-score sigmoid
       at the model's own contamination quantile (see detection/ml_model.py)
   tabular_ranker.pkl      — calibrated LogisticRegression, benign=0 / anomalous=1
-  response_lstm.pt / response_char_vocab.json — response-body LSTM trained
-      on real captured response bodies (see train_response_lstm.py)
+  response_body_model.pkl — Layer-3 response-body text model (char n-gram
+      TF-IDF + logistic regression) trained on real captured response
+      bodies (see train_response_body_model.py)
 
 Note: the feature autoencoder step was removed 2026-11-29 with the
-autoencoder itself (retrain-v4 measured it near chance); this trainer
-now trains the Isolation Forest, tabular ranker and LSTM only.
+autoencoder itself (retrain-v4 measured it near chance). The response-body
+LSTM step was replaced 2026-12-04 by the light TF-IDF body model: the
+LSTM's torch runtime cost ~440 MB of resident memory at serving time;
+train_response_lstm.py remains as an offline comparison only.
 
 Run:  python ml_pipeline/train_csic.py [--data PATH] [--output DIR]
 """
@@ -40,12 +43,12 @@ sys.path.insert(0, str(ROOT_DIR))
 
 from config.settings import MODELS_DIR
 from ml_pipeline.feature_extractor import FEATURE_KEYS, SCHEMA_VERSION
-from ml_pipeline.train_response_lstm import train_response_lstm
+from ml_pipeline.train_response_body_model import train_response_body_model
 
 DEFAULT_DATA = ROOT_DIR / "ml_pipeline" / "datasets" / "response_diff_v1.csv"
 
 
-def train_pipeline(data_path: Path, output_dir: Path, lstm_epochs: int = 200):
+def train_pipeline(data_path: Path, output_dir: Path):
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if not data_path.exists():
@@ -100,10 +103,13 @@ def train_pipeline(data_path: Path, output_dir: Path, lstm_epochs: int = 200):
     ranker.fit(x, y)
     joblib.dump({"model": ranker, "feature_keys": FEATURE_KEYS}, output_dir / "tabular_ranker.pkl")
 
-    # 3. Response-body LSTM — trained on real captured response bodies
-    # (ml_pipeline/datasets/response_bodies_v1.csv) by the dedicated trainer.
-    print(f"[+] Training response-body LSTM ({lstm_epochs} epochs)...")
-    lstm_metrics = train_response_lstm(output_dir, lstm_epochs)
+    # 3. Response-body model (Layer 3) — light TF-IDF + logistic regression
+    # trained on real captured response bodies
+    # (ml_pipeline/datasets/response_bodies_v1.csv) by the dedicated
+    # trainer. Replaced the PyTorch LSTM step 2026-12-04 (torch runtime
+    # memory); the LSTM trainer remains available offline for comparison.
+    print("[+] Training response-body model (light, no torch)...")
+    body_metrics = train_response_body_model(output_dir)
 
     manifest = {
         "schema": SCHEMA_VERSION,
@@ -112,14 +118,13 @@ def train_pipeline(data_path: Path, output_dir: Path, lstm_epochs: int = 200):
         "rows": len(df),
         "benign_rows": int((y == 0).sum()),
         "anomalous_rows": int((y == 1).sum()),
-        "response_lstm": lstm_metrics,
+        "response_body_model": body_metrics,
         "artifacts": {
             "isolation_forest": "isolation_forest.pkl",
             "feature_scaler": "feature_scaler.pkl",
             "iforest_calibration": "iforest_calibration.json",
             "tabular_ranker": "tabular_ranker.pkl",
-            "response_lstm": "response_lstm.pt",
-            "response_char_vocab": "response_char_vocab.json",
+            "response_body_model": "response_body_model.pkl",
         },
     }
     (output_dir / "response_model_manifest.json").write_text(json.dumps(manifest, indent=2))
@@ -127,12 +132,11 @@ def train_pipeline(data_path: Path, output_dir: Path, lstm_epochs: int = 200):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train response-differential ML/DL models.")
+    parser = argparse.ArgumentParser(description="Train response-differential ML models.")
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--output", type=Path, default=Path(MODELS_DIR))
-    parser.add_argument("--lstm-epochs", type=int, default=200)
     args = parser.parse_args()
-    train_pipeline(args.data, args.output, args.lstm_epochs)
+    train_pipeline(args.data, args.output)
 
 
 if __name__ == "__main__":

@@ -3,10 +3,9 @@
     "tabular_ranker": "tabular_ranker.pkl",
     "isolation_forest": "isolation_forest.pkl",
     "feature_scaler": "feature_scaler.pkl",
-    "response_lstm": "response_lstm.pt",
-    "response_char_vocab": "response_char_vocab.json"
+    "response_body_model": "response_body_model.pkl"
   },
   "feature_schema": "response-diff-14-v1",
   "output_confirmation_policy": "not_confirmed_model_signal_only",
-  "note": "Corrected 2026-12-02 (merge pass): the ranker/forest artifacts in this bundle are trained on the response-differential schema (ml_pipeline/feature_extractor.py FEATURE_KEYS, verified identical to the artifact's stored feature_keys); the previous 'runtime-http-17-v1' value was stale documentation from the retired request-side schema."
+  "note": "Corrected 2026-12-02 (merge pass): the ranker/forest artifacts in this bundle are trained on the response-differential schema (ml_pipeline/feature_extractor.py FEATURE_KEYS, verified identical to the artifact's stored feature_keys); the previous 'runtime-http-17-v1' value was stale documentation from the retired request-side schema. Updated 2026-12-04: Layer 3 serves the light response-body model (response_body_model.pkl, char n-gram TF-IDF + logistic regression, joblib) \u2014 the PyTorch LSTM artifacts (response_lstm.pt, response_char_vocab.json) were removed from the bundle; PyTorch is no longer a runtime dependency."
 }

@@ -1642,7 +1642,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     # Layer 2 - ML Anomaly Detection (Isolation Forest)
                     ml_res = ml_detector.predict(features)
 
-                    # Layer 3 - Deep Learning (PyTorch LSTM)
+                    # Layer 3 - Response-body text model (light TF-IDF + LR)
                     dl_res = dl_detector.analyze(response_body, features)
 
                     # Risk Scoring Calculation

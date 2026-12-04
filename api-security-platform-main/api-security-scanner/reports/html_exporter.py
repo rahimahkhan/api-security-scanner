@@ -184,7 +184,7 @@ class HTMLReportExporter:
         <ul>
             <li><strong>Layer 1 (Signature Rules):</strong> Deterministic regex rules for missing security headers, stack traces, and structural attack indicators.</li>
             <li><strong>Layer 2 (ML Anomaly Isolation Forest):</strong> Unsupervised anomaly scoring trained on the defined HTTP telemetry feature schema (17 features).</li>
-            <li><strong>Layer 3 (Deep Learning):</strong> Character-level LSTM response-body classification.</li>
+            <li><strong>Layer 3 (Response-Body Text Model):</strong> Character n-gram TF-IDF response-body classification (lightweight; replaced the PyTorch LSTM in December 2026).</li>
         </ul>
         <p>Scoring note: the risk score and the Confirmed grading are determined by Layer 1's proof-verified signature results. Layer 2 and Layer 3 provide advisory anomaly scores, shown per finding; they do not add to the score and are used only to order unproven (Suspected) findings.</p>
 
