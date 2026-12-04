@@ -46,10 +46,13 @@ jobs:
       - name: Verify committed model artifacts for preflight
         run: |
           # The real trained artifacts are committed to models/ (the shipped
-          # detectors need them: isolation forest, ranker, LSTM, autoencoder).
+          # detectors need them: isolation forest + its calibration, ranker,
+          # and the Layer-3 response-body text model — char n-gram TF-IDF +
+          # logistic regression; the PyTorch LSTM and the autoencoder were
+          # retired and their artifacts removed).
           # Never write dummy files here — the full test suite exercises the
           # real models, and dummy files would silently fake the results.
-          for f in models/isolation_forest.pkl models/tabular_ranker.pkl models/feature_scaler.pkl models/response_lstm.pt models/response_char_vocab.json; do
+          for f in models/isolation_forest.pkl models/tabular_ranker.pkl models/feature_scaler.pkl models/iforest_calibration.json models/response_body_model.pkl; do
             test -f "$f" || { echo "missing model artifact: $f"; exit 1; }
           done
 
