@@ -2,15 +2,21 @@
 
 Zohaib's order: every layer is used in scoring — ML_WEIGHT and
 DL_WEIGHT are positive (chosen by the grid search in
-evaluation/measure_score_weights.py). These tests pin the inviolable
-rules of that integration:
+evaluation/measure_score_weights.py). Round 2 (2026-12-04): after
+the second dataset growth and retrain, the grid search was re-run on
+the enlarged pool (n=3,058 pairs) and, on Zohaib's instruction that
+the weights follow the training, the retrained models' measured
+optimum ships: ML_WEIGHT 0.60, DL_WEIGHT 1.00 (max AI contribution
+36 points). These tests pin the inviolable rules of that integration:
 
 (a) maximum AI points with NO signature trigger score 0;
 (b) an unproven finding can never reach the Critical band (< 70),
-    even at maximum AI corroboration — and the cap mechanism itself
-    holds even if the weights are raised to full;
-(c) a proven finding with maximum AI corroboration climbs above 70
-    and never above 100;
+    even at maximum AI corroboration — at the round-2 weights the raw
+    score reaches 76, so UNPROVEN_SCORE_CAP itself is what pins it to
+    69.99 (the cap is load-bearing), and the cap mechanism also holds
+    if the weights are raised to full;
+(c) a proven finding with maximum AI corroboration reaches the 100
+    ceiling (raw 106, capped) and never above 100;
 (d) AI points never change finding_status (grades are proof-only);
 (e) points_breakdown still records every component and the weights.
 """
@@ -52,8 +58,10 @@ def test_b_unproven_max_ai_stays_below_critical_band():
     res = RiskScorer().calculate_risk(
         _sig(matched=True, proof=False), MAX_ML, MAX_DL,
         "http://localhost/api", "GET", telemetry_data=TELEMETRY)
-    # 40 + 0.05*35 + 0.10*15 = 43.25 at the shipped weights.
-    assert res["total_score"] == 43.25
+    # Raw at the round-2 weights: 40 + 0.60*35 + 1.00*15 = 76 — above
+    # the Critical band. The UNPROVEN_SCORE_CAP is load-bearing here:
+    # it, and only it, pins the score to 69.99.
+    assert res["total_score"] == RiskScorer.UNPROVEN_SCORE_CAP == 69.99
     assert res["total_score"] < 70.0
     assert res["finding_status"] == "Suspected"
 
@@ -70,12 +78,14 @@ def test_b_unproven_cap_holds_even_at_full_weights(monkeypatch):
     assert res["finding_status"] == "Suspected"
 
 
-def test_c_proven_max_ai_climbs_above_70_within_100():
+def test_c_proven_max_ai_reaches_100_ceiling():
     res = RiskScorer().calculate_risk(
         _sig(matched=True, proof=True), MAX_ML, MAX_DL,
         "http://localhost/api", "GET", telemetry_data=TELEMETRY)
-    # 40 + 30 proof + 0.05*35 + 0.10*15 = 73.25.
-    assert res["total_score"] == 73.25
+    # Raw at the round-2 weights: 40 + 30 proof + 0.60*35 + 1.00*15
+    # = 106 — the MAX_TOTAL_POINTS cap binds, so the proven ceiling
+    # is exactly 100.0, reachable only with proof + full AI agreement.
+    assert res["total_score"] == 100.0
     assert 70.0 < res["total_score"] <= 100.0
     assert res["finding_status"] == "Confirmed"
 

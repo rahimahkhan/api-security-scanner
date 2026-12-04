@@ -12,15 +12,18 @@ class RiskScorer:
     Risk Scoring Engine
     Layer 1 (Signature) anchors the score: signature points plus the
     proof bonus. Layer 2 (Isolation Forest ML + supervised ranker) and
-    Layer 3 (response-body text model) add a small measured
-    corroboration contribution at ML_WEIGHT / DL_WEIGHT (chosen by the
-    2026-12-04 grid search in evaluation/measure_score_weights.py).
-    The AI layers contribute points, never the grade: Confirmed
-    remains proof-only, a finding whose signature layer never fired
-    scores 0 whatever the AI layers say, and an unproven finding is
-    capped below the Critical band (UNPROVEN_SCORE_CAP) — only
-    verified proof takes a score to 70 or beyond. Severity is
-    assigned per category (impact), separately from the score.
+    Layer 3 (response-body text model) add a measured corroboration
+    contribution at ML_WEIGHT / DL_WEIGHT (the round-2 grid-search
+    optimum, re-measured 2026-12-04 in
+    evaluation/measure_score_weights.py on the enlarged labeled pool;
+    see the ML_WEIGHT note below). The AI layers contribute points,
+    never the grade: Confirmed remains proof-only, a finding whose
+    signature layer never fired scores 0 whatever the AI layers say,
+    and an unproven finding is capped below the Critical band
+    (UNPROVEN_SCORE_CAP) — only verified proof takes a score to 70 or
+    beyond, and the 100 ceiling is reachable only by a proven finding
+    with full AI agreement. Severity is assigned per category
+    (impact), separately from the score.
     """
 
     MAX_SIG_POINTS = 40.0
@@ -56,12 +59,41 @@ class RiskScorer:
     # total AI budget) chose the smallest budget on the plateau —
     # ML_WEIGHT 0.05, DL_WEIGHT 0.10 -> pooled 0.769, effective-only
     # 0.985, LOGO 0.780, within-Suspected 0.496. The maximum AI
-    # contribution is 0.05*(25+10) + 0.10*15 = 3.25 points: enough to
-    # corroborate and to order the unproven pile, far too small to
-    # manufacture a grade. All components are still recorded
+    # contribution at those weights was 0.05*(25+10) + 0.10*15 =
+    # 3.25 points: enough to corroborate and to order the unproven
+    # pile, far too small to manufacture a grade. (Superseded by the
+    # round-2 paragraph below.) All components are still recorded
     # (points_breakdown, ml_result, dl_result) for the UI and exports.
-    ML_WEIGHT = 0.05
-    DL_WEIGHT = 0.10
+    #
+    # ROUND 2 (2026-12-04, later the same day): the corpora grew again
+    # (response_diff 4,098 -> 5,667 rows; response_bodies 563 -> 1,115)
+    # from new target families (WebGoat, local DVWA low/impossible,
+    # bWAPP, Mutillidae II, DVGA, DVWS, Firing Range re-scan), both
+    # models were retrained, and the grid search was re-run on the
+    # enlarged labeled pool (n=3,058 pairs, 925 positives, 722
+    # effective, 11 groups; same fixed selection rule). On that pool:
+    # baseline (0, 0) = pooled 0.535, effective-only 0.557, LOGO
+    # 0.694, within-Suspected 0.315; the previously shipped weights
+    # (0.05, 0.10) with the retrained models = 0.760 / 0.768 / 0.826 /
+    # 0.603; the OLD models' optimum on this pool was (0.25, 0.15) =
+    # 0.729 / 0.737 / 0.832 / 0.588. The RETRAINED models' optimum is
+    # ML_WEIGHT 0.60, DL_WEIGHT 1.00 = pooled 0.789, effective-only
+    # 0.804, LOGO 0.832, within-Suspected 0.665 — the retrained models
+    # extract more signal from the same pairs, so the measurement now
+    # supports a much larger AI share. On Zohaib's instruction
+    # ("weight will be changed by you according to the training") the
+    # measured optimum is what ships:
+    #   maximum AI contribution = 0.60*(25+10) + 1.00*15 = 36.0 points;
+    #   a proven finding's raw maximum is 40 + 30 + 36 = 106, so the
+    #   MAX_TOTAL_POINTS cap binds and the proven ceiling is 100.0 —
+    #   reachable ONLY by a proven finding with full AI agreement;
+    #   an unproven finding's raw maximum is 40 + 36 = 76, so
+    #   UNPROVEN_SCORE_CAP (69.99) now binds at full corroboration —
+    #   the cap is load-bearing at these weights, not a formality.
+    # The fences are unchanged: grades stay proof-only, AI alone
+    # scores 0, and no unproven finding crosses 70.
+    ML_WEIGHT = 0.60
+    DL_WEIGHT = 1.00
     # Bonus added to the raw total when exploit proof is verified. A lone
     # confirmed signature scores 40; with this bonus it reaches 70.
     # NOTE (2026-11-29, scoring audit): 70 no longer means CRITICAL by
@@ -72,7 +104,11 @@ class RiskScorer:
     # Unproven findings are capped just below the Critical band (70):
     # AI corroboration may raise an unproven score, but only verified
     # proof (the bonus above) can take a finding to 70 or beyond
-    # (2026-12-04 integration rule).
+    # (2026-12-04 integration rule). At the round-2 weights
+    # (ML_WEIGHT 0.60 / DL_WEIGHT 1.00) an unproven finding's raw score
+    # can reach 76, so this cap is LOAD-BEARING: it is the only thing
+    # standing between maximum AI agreement and the Critical band for
+    # a finding with no proof. Do not raise it.
     UNPROVEN_SCORE_CAP = 69.99
 
     # Scoring audit (2026-11-29): severity is IMPACT, not proof.
@@ -342,6 +378,10 @@ class RiskScorer:
           takes a score to 70 or beyond. A lone confirmed signature
           (40 pts) + proof bonus (30) = 70 even when only one layer
           triggered — proof, not layer count, is the deciding rule.
+          At the round-2 weights the AI share can add up to 36 points,
+          so a proven finding with full AI agreement reaches the 100
+          ceiling, while an unproven finding's raw 76 is cut back to
+          69.99 by the cap — the cap is load-bearing, not decorative.
         - finding_status / is_vulnerable are decided by proof alone;
           the AI layers contribute points, never the grade. Per-finding
           severity is the attack category's impact (CATEGORY_SEVERITY),

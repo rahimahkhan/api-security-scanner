@@ -101,7 +101,7 @@ class PDFReportGenerator:
             f"Each endpoint was evaluated by three detection layers: "
             f"Layer 1 (Signature Rules), Layer 2 (Isolation Forest ML Anomaly), and Layer 3 (Response-Body Text Model). "
             f"The Confirmed grading is determined by Layer 1's proof-verified signature results alone; "
-            f"the risk score is anchored by Layer 1, with the Layer 2 and Layer 3 models adding a small measured corroboration contribution, shown per finding, bounded so that no unproven finding can reach the Critical band. "
+            f"the risk score is anchored by Layer 1, with the Layer 2 and Layer 3 models adding a measured corroboration contribution, shown per finding, bounded so that no unproven finding can reach the Critical band. "
             f"Overall risk severity is assessed as <b>{session_data.get('overall_severity')}</b> with a risk score of <b>{session_data.get('overall_risk_score')}/100</b>."
         )
         story.append(Paragraph(exec_summary_text, body_style))
@@ -211,8 +211,8 @@ class PDFReportGenerator:
         story.append(Paragraph("Detection Methodology", h2_style))
         methodology_text = (
             "1. <b>Layer 1 (Signature Engine):</b> Performs deterministic regex matching on URLs, parameters, headers, and responses. Its proof-verified results alone determine each finding's Confirmed grading and anchor its risk score.<br/>"
-            "2. <b>Layer 2 (Machine Learning):</b> Analyzes the defined HTTP telemetry feature schema (17 features) using an Isolation Forest model and a supervised ranker trained on labeled response-differential telemetry. Its points enter the risk score at a small measured weight (5% of its points, chosen by grid search on labeled data in December 2026) as corroboration only: they can raise a score but never create one, never decide the Confirmed grade, and never lift an unproven finding into the Critical band.<br/>"
-            "3. <b>Layer 3 (Response-Body Text Model):</b> Character n-gram TF-IDF text classification of target response bodies (a lightweight model — it replaced the PyTorch LSTM in December 2026 after matching it on held-out data without the deep-learning runtime's memory cost). Its points enter the risk score at a small measured weight (10% of its points) as corroboration only, under the same limits as Layer 2; together the AI layers also help order unproven (Suspected) findings."
+            "2. <b>Layer 2 (Machine Learning):</b> Analyzes the defined HTTP telemetry feature schema (17 features) using an Isolation Forest model and a supervised ranker trained on labeled response-differential telemetry. Its points enter the risk score at a measured weight (60% of its points, chosen by grid search on labeled data in December 2026) as corroboration only: they can raise a score but never create one, never decide the Confirmed grade, and never lift an unproven finding into the Critical band.<br/>"
+            "3. <b>Layer 3 (Response-Body Text Model):</b> Character n-gram TF-IDF text classification of target response bodies (a lightweight model — it replaced the PyTorch LSTM in December 2026 after matching it on held-out data without the deep-learning runtime's memory cost). Its points enter the risk score at their full measured weight (100% of its points) as corroboration only, under the same limits as Layer 2; together the AI layers also help order unproven (Suspected) findings."
         )
         story.append(Paragraph(methodology_text, body_style))
 

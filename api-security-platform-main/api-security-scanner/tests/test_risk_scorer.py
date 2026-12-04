@@ -10,10 +10,11 @@ def test_risk_scorer_calculations():
 
     res = scorer.calculate_risk(mock_sig, mock_ml, mock_dl, "http://localhost/api", "GET")
     
-    # Scoring integration (2026-12-04): 40 signature + 30 verified-proof
-    # bonus + bounded AI corroboration at the measured weights —
-    # ML 12.5 x 0.05 = 0.625, Layer 3 7.5 x 0.10 = 0.75 -> 71.38.
-    assert res["total_score"] == 71.38
+    # Scoring integration (2026-12-04; round-2 weights): 40 signature
+    # + 30 verified-proof bonus + bounded AI corroboration at the
+    # measured weights — ML 12.5 x 0.60 = 7.5, Layer 3 7.5 x 1.00 =
+    # 7.5 -> 85.0.
+    assert res["total_score"] == 85.0
     assert res["severity"] == "CRITICAL"
     # confidence_level was a misnomer for the triggered-layer count
     # (scoring audit 2026-11-29); layers_triggered is the real field.
@@ -35,8 +36,9 @@ def test_risk_scorer_layer_caps_and_boundaries():
     assert res_cap["points_breakdown"]["ml_points"] == 25.0
     assert res_cap["points_breakdown"]["lstm_points"] == 15.0
     # Layer caps still apply to each layer's points before the weights:
-    # 40 + 0.05 x 25 + 0.10 x 15 + 30 proof bonus = 72.75.
-    assert res_cap["total_score"] == 72.75
+    # 40 + 0.60 x 25 + 1.00 x 15 + 30 proof bonus = 100 (raw exactly
+    # 100 at the round-2 weights; the total cap would bind above it).
+    assert res_cap["total_score"] == 100.0
     assert res_cap["severity"] == "CRITICAL"
 
     # Updated severity boundaries: 0=NONE, 0-15=LOW, 15-39=MEDIUM, 40-69=HIGH, 70+=CRITICAL
@@ -115,9 +117,9 @@ def test_suspected_findings_keep_category_severity():
         mock_sig, mock_ml, mock_dl, "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 100, "response_time": 0.1},
     )
-    # 40 signature + 0.05 x 20 ML + 0.10 x 15 DL = 42.5 (unproven, and
+    # 40 signature + 0.60 x 20 ML + 1.00 x 15 DL = 67.0 (unproven, and
     # below the 69.99 cap).
-    assert res["total_score"] == 42.5
+    assert res["total_score"] == 67.0
     assert res["severity"] == "HIGH"   # XSS impact, not a proof cap
     assert res["confidence"] == "Suspected"
     assert res["is_vulnerable"] is False
@@ -129,7 +131,7 @@ def test_suspected_findings_keep_category_severity():
         mock_sig, mock_ml, mock_dl, "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 100, "response_time": 0.1},
     )
-    assert res_confirmed["total_score"] == 72.5  # 42.5 + 30 proof bonus
+    assert res_confirmed["total_score"] == 97.0  # 67.0 + 30 proof bonus
     assert res_confirmed["severity"] == "HIGH"  # audit change: was CRITICAL
     assert res_confirmed["confidence"] == "Confirmed"
     assert res_confirmed["finding_status"] == "Confirmed"
