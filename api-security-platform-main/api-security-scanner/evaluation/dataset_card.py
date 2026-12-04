@@ -126,6 +126,27 @@ def build_manifest(sessions_path):
     combined_hash = hashlib.sha256()
     for s in included:
         path = Path(s["file"])
+        if not path.exists():
+            # The labeled files are retained where the scans ran (they
+            # can contain secrets and are never committed); a checkout
+            # without them lists the session for provenance and counts
+            # only the files present — stated on the card, never silent.
+            summary = summarize([])
+            summary.update({
+                "session_id": s["id"],
+                "app": s["app"],
+                "tier": s["tier"],
+                "mode": s["mode"],
+                "scanner_commit": s.get("scanner_commit", "unknown"),
+                "harness_commit": s.get("harness_commit", "unknown"),
+                "run_date": s.get("run_date", "unknown"),
+                "labeled_date": s.get("labeled_date", "unknown"),
+                "file": str(path),
+                "file_sha256": None,
+                "file_present": False,
+            })
+            per_session.append(summary)
+            continue
         records = [json.loads(line) for line in open(path) if line.strip()]
         file_hash = sha256_file(path)
         with open(path, "rb") as fh:
@@ -143,6 +164,7 @@ def build_manifest(sessions_path):
             "labeled_date": s.get("labeled_date", "unknown"),
             "file": str(path),
             "file_sha256": file_hash,
+            "file_present": True,
         })
         per_session.append(summary)
         all_records.extend(records)
@@ -164,6 +186,7 @@ def build_manifest(sessions_path):
         "by_app": dict(sorted(by_app.items())),
         "by_tier": dict(sorted(by_tier.items())),
         "combined_sha256": combined_hash.hexdigest(),
+        "corpus": doc.get("corpus"),
         "sessions": per_session,
         "excluded": [
             {k: s.get(k) for k in
@@ -203,8 +226,29 @@ def render_markdown(manifest):
     lines += ["", "## By category", ""]
     for cat, c in t["by_category"].items():
         lines.append(f"- {cat}: +{c['positive']} / -{c['negative']}.")
+    missing = [s for s in manifest["sessions"] if not s.get("file_present", True)]
+    if missing:
+        lines += [
+            "",
+            f"**File presence:** {len(missing)} of "
+            f"{len(manifest['sessions'])} included sessions have no "
+            "labeled file in this checkout (the files are retained where "
+            "the scans ran and are never committed). The totals above "
+            "count only the files present; missing sessions are listed "
+            "below for provenance.",
+        ]
     lines += ["", "## Sessions", ""]
     for s in manifest["sessions"]:
+        if not s.get("file_present", True):
+            lines.append(
+                f"- Session {s['session_id']} ({s['app']}, {s['tier']}, "
+                f"mode {s['mode']}): labeled file NOT present in this "
+                f"checkout (`{s['file']}`) — listed for provenance, not "
+                f"counted. Scanner commit `{s['scanner_commit']}`, "
+                f"harness commit `{s['harness_commit']}`, run "
+                f"{s['run_date']}, labeled {s['labeled_date']}."
+            )
+            continue
         lines.append(
             f"- Session {s['session_id']} ({s['app']}, {s['tier']}, "
             f"mode {s['mode']}): {s['pairs']} pairs, {s['positive']} "
@@ -228,6 +272,59 @@ def render_markdown(manifest):
     lines += ["", "## Review rules applied", ""]
     for name, text in manifest["review_rules"].items():
         lines.append(f"- **{name}**: {text}")
+    corpus = manifest.get("corpus")
+    if corpus:
+        lines += ["", "## Training corpora (CSV) — audit and growth", ""]
+        audit = corpus.get("audit_2026_12_04") or {}
+        for name in ("response_diff_v1_csv", "response_bodies_v1_csv"):
+            c = audit.get(name) or {}
+            if not c:
+                continue
+            lines.append(
+                f"### Audit — `{name}` ({c.get('rows_checked', '?')} rows)")
+            lines.append("")
+            lines.append(
+                f"- Confirmed label errors: "
+                f"**{c.get('label_errors_confirmed', '?')}**; "
+                f"malformed cells: {c.get('malformed_cells', 'n/a')}; "
+                f"out-of-range cells: {c.get('out_of_range_cells', 'n/a')}.")
+            for finding in c.get("findings", []):
+                lines.append(f"- {finding}")
+            if c.get("verdict"):
+                lines.append(f"- **Verdict:** {c['verdict']}")
+            lines.append("")
+        fp = audit.get("feature_pipeline") or {}
+        if fp.get("check"):
+            lines.append(f"- **Feature pipeline:** {fp['check']}")
+            lines.append("")
+        growth = corpus.get("growth_2026_12_04") or {}
+        if growth:
+            lines.append("### Growth (2026-12-04)")
+            lines.append("")
+            if growth.get("label_rule"):
+                lines.append(f"- **Label rule:** {growth['label_rule']}")
+            for name in ("response_diff", "response_bodies"):
+                g = growth.get(name) or {}
+                if not g:
+                    continue
+                b, a = g.get("before", {}), g.get("after", {})
+                lines.append(
+                    f"- `{name}`: {b.get('rows', '?')} rows "
+                    f"({b.get('benign', '?')} benign / "
+                    f"{b.get('anomalous', '?')} anomalous) → "
+                    f"**{a.get('rows', '?')} rows** "
+                    f"({a.get('benign', '?')} benign / "
+                    f"{a.get('anomalous', '?')} anomalous).")
+                for src, info in (g.get("added_by_source") or {}).items():
+                    lines.append(
+                        f"  - {src}: +{info.get('rows', '?')} rows "
+                        f"({info.get('positive', '?')} positive)"
+                        + (f" — {info['note']}" if info.get("note") else ""))
+                if g.get("dropped"):
+                    lines.append(f"  - dropped during assembly: {g['dropped']}")
+            lines += ["", "### Sources and licenses", ""]
+            for src in growth.get("sources_and_licenses", []):
+                lines.append(f"- {src}")
     lines.append("")
     return "\n".join(lines)
 

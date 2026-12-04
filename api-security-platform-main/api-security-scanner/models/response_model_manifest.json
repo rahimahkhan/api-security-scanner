@@ -17,32 +17,32 @@
     "payload_length_log",
     "encoded_method"
   ],
-  "dataset": "/home/hatch/workspace/api-security-scanner/api-security-platform-main/api-security-scanner/ml_pipeline/datasets/response_diff_v1.csv",
-  "rows": 686,
-  "benign_rows": 434,
-  "anomalous_rows": 252,
+  "dataset": "/home/hatch/workspace/api-security-scanner-fellow/api-security-platform-main/api-security-scanner/ml_pipeline/datasets/response_diff_v1.csv",
+  "rows": 4098,
+  "benign_rows": 2551,
+  "anomalous_rows": 1547,
+  "response_body_model": {
+    "model": "response-body char n-gram TF-IDF + logistic regression",
+    "model_kind": "char_wb tfidf(3,5) + logistic regression",
+    "trains_on": "target response bodies (first 512 chars), never payload text",
+    "dataset": "ml_pipeline/datasets/response_bodies_v1.csv",
+    "rows": 563,
+    "benign_rows": 301,
+    "anomalous_rows": 262,
+    "max_len": 512,
+    "train_accuracy": 0.9858,
+    "grouped_holdout_accuracy": 0.8033,
+    "grouped_holdout_pr_auc": 0.7665,
+    "grouped_holdout_rows": 61,
+    "sanity_gates": "passed (sql error & xss reflection > 0.5; clean json & normal page < 0.5)",
+    "serving_runtime": "scikit-learn/joblib only \u2014 no PyTorch",
+    "replaces": "response-body char LSTM (PyTorch), retired from serving 2026-12-04 for its ~440 MB torch runtime"
+  },
   "artifacts": {
     "isolation_forest": "isolation_forest.pkl",
     "feature_scaler": "feature_scaler.pkl",
     "iforest_calibration": "iforest_calibration.json",
     "tabular_ranker": "tabular_ranker.pkl",
     "response_body_model": "response_body_model.pkl"
-  },
-  "response_body_model": {
-    "model": "response-body char n-gram TF-IDF + logistic regression",
-    "model_kind": "char_wb tfidf(3,5) + logistic regression",
-    "trains_on": "target response bodies (first 512 chars), never payload text",
-    "dataset": "ml_pipeline/datasets/response_bodies_v1.csv",
-    "rows": 142,
-    "benign_rows": 121,
-    "anomalous_rows": 21,
-    "max_len": 512,
-    "train_accuracy": 1.0,
-    "grouped_holdout_accuracy": 0.9655,
-    "grouped_holdout_pr_auc": 0.6667,
-    "grouped_holdout_rows": 29,
-    "sanity_gates": "passed (sql error & xss reflection > 0.5; clean json & normal page < 0.5)",
-    "serving_runtime": "scikit-learn/joblib only \u2014 no PyTorch",
-    "replaces": "response-body char LSTM (PyTorch), retired from serving 2026-12-04 for its ~440 MB torch runtime"
   }
 }
