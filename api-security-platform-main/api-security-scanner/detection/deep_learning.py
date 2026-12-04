@@ -18,17 +18,20 @@ from config.settings import MODELS_DIR, RESPONSE_BODY_MODEL_PATH
 
 class DeepLearningDetector:
     """
-    Layer 3 — response-body text model (advisory only).
+    Layer 3 — response-body text model.
 
     Scores the TARGET'S RESPONSE BODY (first 512 chars) with a lightweight
     character n-gram TF-IDF + logistic-regression model trained on real
     captured response bodies (exploit-effect responses vs normal
     responses — see ml_pipeline/train_response_body_model.py). The model
-    measures the target's behavior, never our own payload text. Its score
-    is advisory only: it is recorded alongside findings but contributes 0
-    to the risk score (weight 0 since 2026-11-27 — the labeled pilot
-    measurement showed the AI layers lower the score's quality; see
-    evaluation/README.md).
+    measures the target's behavior, never our own payload text. Its
+    points enter the risk score at DL_WEIGHT (0.10 since 2026-12-04,
+    chosen by the grid search in evaluation/measure_score_weights.py)
+    as bounded corroboration: recorded alongside findings, able to
+    raise a score, never able to create one or decide a grade. (From
+    2026-11-27 to 2026-12-04 its weight was 0 — the labeled pilot
+    measurement then showed full-weight AI points lowering the score's
+    quality; see the ML_WEIGHT note in detection/risk_scorer.py.)
 
     History: Layer 3 was a PyTorch character LSTM until 2026-12-04. The
     LSTM's weights were 116 KB, but the torch runtime cost ~440 MB of

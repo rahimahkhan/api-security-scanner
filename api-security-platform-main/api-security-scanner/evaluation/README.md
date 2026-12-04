@@ -125,6 +125,18 @@ Informational). Until a model passes the ablation test,
 no ML/DL claim stronger than "experimental advisory signal" belongs in
 the README, the report, or the website.
 
+**Update (2026-12-04): the consequence above is superseded.** After
+the dataset audit/growth and retrain, and on Zohaib's order that every
+layer be used in scoring, the weights were re-chosen by grid search
+(`evaluation/measure_score_weights.py`, 852 labeled pairs, pooled
+rescore + grouped LOGO): ML_WEIGHT 0.05, DL_WEIGHT 0.10 — a bounded
+corroboration contribution of at most 3.25 points, with grades still
+proof-only and unproven findings capped below the Critical band. The
+claim discipline updates accordingly: ML/DL are now "bounded measured
+corroboration" — stronger than "advisory" (their points do reach the
+score), never stronger than that (they decide no grade). Full table:
+README.md, row 18 of the fix table.
+
 ### Retraining plan (2026-11-27)
 
 Do NOT retrain on the 429 pairs — not credible. Retraining needs the

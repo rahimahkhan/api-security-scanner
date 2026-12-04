@@ -946,9 +946,10 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
 # detectors are process-wide singletons, built lazily on the first scan
 # and reused by every later scan. If a model fails to load — including
 # MemoryError under memory pressure — the scan continues on Layer 1
-# alone with the layer marked unavailable (Layers 2/3 are advisory,
-# weight-0 by design, so no score changes; only the recorded advisory
-# points stay 0, exactly as when a model file is missing).
+# alone with the layer marked unavailable (Layers 2/3 contribute a
+# bounded corroboration share of at most 3.25 points since 2026-12-04,
+# so a failed model costs a finding at most that much score; grades are
+# unaffected, exactly as when a model file is missing).
 # ---------------------------------------------------------------------------
 
 
@@ -1894,7 +1895,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
 
 def main():
     parser = argparse.ArgumentParser(
-        description="API Security & Anomaly Detection Platform (signature-based detection; ML/DL layers are experimental advisory signals)"
+        description="API Security & Anomaly Detection Platform (signature-based detection; ML/DL layers add a bounded measured corroboration share to the score)"
     )
     parser.add_argument(
         "--url",
