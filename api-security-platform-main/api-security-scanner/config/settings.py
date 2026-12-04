@@ -13,11 +13,14 @@ PAYLOADS_DIR = os.path.join(BASE_DIR, "payloads")
 DATASETS_DIR = str(BASE_DIR / "datasets")
 
 # Model File Paths
-# NOTE: Layer 3 (detection/deep_learning.py) loads these with torch.load() on a
-# state_dict. The response-body LSTM is written by
-# ml_pipeline/train_response_lstm.py (see models/model_manifest.json).
+# NOTE: Layer 3 (detection/deep_learning.py) serves a lightweight
+# TF-IDF + logistic-regression response-body model loaded with joblib
+# (ml_pipeline/train_response_body_model.py). RESPONSE_LSTM_PATH is the
+# OFFLINE comparison model only (ml_pipeline/train_response_lstm.py) —
+# nothing in the runtime loads it; PyTorch is not a runtime dependency.
 ISOLATION_FOREST_PATH = os.path.join(MODELS_DIR, "isolation_forest.pkl")
 TABULAR_RANKER_PATH = os.path.join(MODELS_DIR, "tabular_ranker.pkl")
+RESPONSE_BODY_MODEL_PATH = os.path.join(MODELS_DIR, "response_body_model.pkl")
 RESPONSE_LSTM_PATH = os.path.join(MODELS_DIR, "response_lstm.pt")
 
 # Application & Scanner Limits

@@ -35,8 +35,7 @@ def test_preflight_positive_all_artifacts_present():
         # Create required critical files
         required = [
             "isolation_forest.pkl",
-            "response_lstm.pt",
-            "response_char_vocab.json",
+            "response_body_model.pkl",
         ]
         for fname in required:
             (models_path / fname).write_bytes(b"dummy")

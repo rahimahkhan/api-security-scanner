@@ -99,7 +99,7 @@ class PDFReportGenerator:
         exec_summary_text = (
             f"This inspection report summarizes telemetry security findings for <b>{session_data.get('target_url')}</b>. "
             f"Each endpoint was evaluated by three detection layers: "
-            f"Layer 1 (Signature Rules), Layer 2 (Isolation Forest ML Anomaly), and Layer 3 (PyTorch LSTM DL). "
+            f"Layer 1 (Signature Rules), Layer 2 (Isolation Forest ML Anomaly), and Layer 3 (Response-Body Text Model). "
             f"The risk score and the Confirmed grading are determined by Layer 1's proof-verified signature results; "
             f"the Layer 2 and Layer 3 models contribute advisory anomaly scores, shown per finding, which do not add to the score. "
             f"Overall risk severity is assessed as <b>{session_data.get('overall_severity')}</b> with a risk score of <b>{session_data.get('overall_risk_score')}/100</b>."
@@ -212,7 +212,7 @@ class PDFReportGenerator:
         methodology_text = (
             "1. <b>Layer 1 (Signature Engine):</b> Performs deterministic regex matching on URLs, parameters, headers, and responses. Its proof-verified results determine each finding's risk score and Confirmed grading.<br/>"
             "2. <b>Layer 2 (Machine Learning):</b> Analyzes the defined HTTP telemetry feature schema (17 features) using an Isolation Forest model trained on HTTP CSIC datasets. Advisory only: its anomaly score is recorded and shown per finding but carries no weight in the risk score.<br/>"
-            "3. <b>Layer 3 (Deep Learning):</b> Character-level LSTM sequence classification of target response bodies. Advisory only: its score is recorded and shown per finding but carries no weight in the risk score; together with Layer 2 it is used only to order unproven (Suspected) findings."
+            "3. <b>Layer 3 (Response-Body Text Model):</b> Character n-gram TF-IDF text classification of target response bodies (a lightweight model — it replaced the PyTorch LSTM in December 2026 after matching it on held-out data without the deep-learning runtime's memory cost). Advisory only: its score is recorded and shown per finding but carries no weight in the risk score; together with Layer 2 it is used only to order unproven (Suspected) findings."
         )
         story.append(Paragraph(methodology_text, body_style))
 

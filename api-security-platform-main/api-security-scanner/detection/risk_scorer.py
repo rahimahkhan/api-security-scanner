@@ -12,9 +12,10 @@ class RiskScorer:
     Risk Scoring Engine
     The score is decided by Layer 1 (Signature): signature points plus the
     proof bonus, normalized to 0-100, with severity assigned per category.
-    Layer 2 (Isolation Forest ML) and Layer 3 (PyTorch LSTM DL) points are
-    computed and recorded for display, but weighted 0 in the total — they
-    are advisory signals only (see the ablation note on ML_WEIGHT below).
+    Layer 2 (Isolation Forest ML) and Layer 3 (response-body text model)
+    points are computed and recorded for display, but weighted 0 in the
+    total — they are advisory signals only (see the ablation note on
+    ML_WEIGHT below).
     """
 
     MAX_SIG_POINTS = 40.0
@@ -416,12 +417,14 @@ class RiskScorer:
         sig_points = min(sig_points_raw, self.MAX_SIG_POINTS) if signature_triggered else 0.0
 
         ml_is_anomaly = bool(ml_result.get("is_anomaly", False) or ml_points >= 10.0)
-        # dl_is_suspicious: the response-body LSTM. The LSTM is trained on
-        # real target response bodies (exploit-effect vs normal), so a high
-        # probability IS target evidence — unlike the retired payload-text
-        # LSTM, which only described our own input and was excluded for
-        # that reason. The 0.8 bar is conservative: on the training corpus,
-        # benign bodies score <= 0.47 and exploit-effect bodies >= 0.88.
+        # dl_is_suspicious: the response-body text model (Layer 3). It is
+        # trained on real target response bodies (exploit-effect vs
+        # normal), so a high probability IS target evidence — unlike the
+        # retired payload-text LSTM, which only described our own input
+        # and was excluded for that reason. The 0.8 bar is conservative:
+        # on the training corpus the shipped model scores benign bodies
+        # <= 0.37 and exploit-effect bodies >= 0.88 (measured 2026-12-04;
+        # the PyTorch LSTM it replaced measured <= 0.47 / >= 0.88).
         dl_is_suspicious = bool(
             dl_result.get("is_anomaly", False)
             or float(dl_result.get("lstm_probability", 0.0)) >= 0.8

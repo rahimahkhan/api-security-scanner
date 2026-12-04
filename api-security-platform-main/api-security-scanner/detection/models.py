@@ -1,19 +1,21 @@
-"""Live deep-learning model classes (moved from training/, 2026-11-27).
+"""OFFLINE-ONLY model classes for the retired Layer-3 LSTM (torch).
 
-The model architectures used at serving time live here, next to the
-detector that loads them (detection/deep_learning.py). They used to live
-in training/train_lstm.py, alongside the retired CSIC training scripts
-— which made training/ look like dead code and invited deleting the live
-classes with it. The training entry points that used these classes now
-live in ml_pipeline/:
-  - response-body LSTM: ml_pipeline/train_response_lstm.py (200 epochs,
-    trained on real response bodies, never on payload text)
+Since 2026-12-04 nothing at serving time imports this module: Layer 3
+serves a lightweight TF-IDF + logistic-regression response-body model
+(detection/deep_learning.py loads models/response_body_model.pkl with
+joblib; PyTorch is not a runtime dependency). The classes here are kept
+solely so the offline comparison trainer
+(ml_pipeline/train_response_lstm.py) can still build the LSTM when a
+measurement needs it. Do NOT import this module from serving code —
+importing it pulls in torch (~440 MB resident), which is what caused
+the production memory pressure this replacement fixed.
 
-The payload-text LSTM trainer is retired (its train function raised
-SystemExit). Only the architectures and the encoding helpers are kept
-here. (The Layer 3 reconstruction-error model was removed 2026-11-29;
-its class lived here too, and its training step was removed from
-ml_pipeline/train_csic.py the same day.)
+History: these classes moved from training/ on 2026-11-27, when the LSTM
+was the live Layer-3 model. The payload-text LSTM trainer is retired
+(its train function raised SystemExit). (The Layer 3
+reconstruction-error model was removed 2026-11-29; its class lived here
+too, and its training step was removed from ml_pipeline/train_csic.py
+the same day.)
 """
 from typing import Dict, List
 
