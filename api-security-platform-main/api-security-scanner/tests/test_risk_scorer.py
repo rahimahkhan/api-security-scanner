@@ -50,25 +50,25 @@ def test_risk_scorer_layer_caps_and_boundaries():
     assert RiskScorer.classify_severity(69.0) == "HIGH"
     assert RiskScorer.classify_severity(70.0) == "CRITICAL"
 
-def test_ml_dl_points_alone_create_no_score():
-    """Integration invariant (2026-12-04): ML/DL points now contribute to
+def test_ml_layer_points_alone_create_no_score():
+    """Integration invariant (2026-12-04): The ML layers' points now contribute to
     the score at measured weights, but ONLY as corroboration of a
-    signature finding. A pure ML/DL anomaly with NO signature match
+    signature finding. A pure ML anomaly (Layers 2-3) with NO signature match
     creates no scored finding — it is recorded as Informational, not a
     Suspected vulnerability."""
     scorer = RiskScorer()
     
-    # 1. Clean request with zero signature/ML/DL points -> Total score 0.0
+    # 1. Clean request with zero signature/ML points -> Total score 0.0
     clean_sig = {"matched": False, "has_proof": False, "attack_type": "None", "points": 0.0}
     clean_ml = {"is_anomaly": False, "points": 0.0}
-    clean_dl = {"lstm_points": 0.0}
+    clean_body = {"lstm_points": 0.0}
 
-    res_clean = scorer.calculate_risk(clean_sig, clean_ml, clean_dl, "http://localhost/api", "GET")
+    res_clean = scorer.calculate_risk(clean_sig, clean_ml, clean_body, "http://localhost/api", "GET")
     assert res_clean["total_score"] == 0.0
     assert res_clean["severity"] == "NONE"
     assert res_clean["is_vulnerable"] is False
 
-    # 2. ML + DL detect anomalies but the signature did not match: the
+    # 2. The ML layers detect anomalies but the signature did not match: the
     # AI points are recorded in the breakdown, but the score is 0
     # and the status is Informational — statistical signal alone is not a
     # vulnerability.
@@ -117,7 +117,7 @@ def test_suspected_findings_keep_category_severity():
         mock_sig, mock_ml, mock_dl, "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 100, "response_time": 0.1},
     )
-    # 40 signature + 0.60 x 20 ML + 1.00 x 15 DL = 67.0 (unproven, and
+    # 40 signature + 0.60 x 20 ML + 1.00 x 15 body model = 67.0 (unproven, and
     # below the 69.99 cap).
     assert res["total_score"] == 67.0
     assert res["severity"] == "HIGH"   # XSS impact, not a proof cap
@@ -149,7 +149,7 @@ def test_suspected_findings_keep_category_severity():
 
 def test_passive_informational_note_stays_informational():
     """D3: the signature layer labels missing security headers as
-    Informational (a hygiene note, no exploit proof). ML/DL points
+    Informational (a hygiene note, no exploit proof). The ML layers' points
     contribute a bounded share to the numeric score, but the status
     must not be promoted to Suspected — status is what vulnerability
     counts are driven by."""
@@ -163,11 +163,11 @@ def test_passive_informational_note_stays_informational():
         "finding_status": "Informational",
         "pattern_matched": "Missing headers: X-Content-Type-Options",
     }
-    # ML sees an anomaly in the same response; DL contributes nothing.
+    # ML sees an anomaly in the same response; the body model contributes nothing.
     ml = {"is_anomaly": True, "points": 20.0, "supervised_points": 5.0}
-    dl = {"lstm_points": 0.0}
+    body = {"lstm_points": 0.0}
     res = scorer.calculate_risk(
-        sig, ml, dl, "http://localhost/api", "GET",
+        sig, ml, body, "http://localhost/api", "GET",
         telemetry_data={"status_code": 200, "response_size": 500, "response_time": 0.2},
     )
     assert res["total_score"] > 0.0       # numeric signal preserved for triage

@@ -60,7 +60,8 @@ GUIDE_CHECKS = [
             "Xploiter reflects a set of XSS payloads through query and body "
             "parameters and checks whether the exact payload reappears in the "
             "response without encoding. Findings are scored by signature match "
-            "and proof, plus a measured ML/DL corroboration contribution."
+            "and proof, plus a measured ML corroboration contribution "
+            "(Layer 2 and the Layer 3 Response Body Model)."
         ),
         "fixes": {
             "python": (

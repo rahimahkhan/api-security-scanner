@@ -16,16 +16,21 @@ from config.logging_config import logger
 from config.settings import MODELS_DIR, RESPONSE_BODY_MODEL_PATH
 
 
-class DeepLearningDetector:
+class ResponseBodyModelDetector:
     """
-    Layer 3 — response-body text model.
+    Layer 3 — Response Body Model (ML).
+
+    (This module keeps its historical filename, detection/deep_learning.py,
+    and the class was named DeepLearningDetector until 2026-12-04: Layer 3
+    began as a PyTorch LSTM, but the live model below is classical ML —
+    renamed on Zohaib's order so the name states the truth.)
 
     Scores the TARGET'S RESPONSE BODY (first 512 chars) with a lightweight
     character n-gram TF-IDF + logistic-regression model trained on real
     captured response bodies (exploit-effect responses vs normal
     responses — see ml_pipeline/train_response_body_model.py). The model
     measures the target's behavior, never our own payload text. Its
-    points enter the risk score at DL_WEIGHT (1.00 since the
+    points enter the risk score at BODY_MODEL_WEIGHT (1.00 since the
     2026-12-04 round-2 re-measurement, chosen by the grid search in
     evaluation/measure_score_weights.py)
     as bounded corroboration: recorded alongside findings, able to
@@ -146,8 +151,14 @@ class DeepLearningDetector:
         }
 
 
+# Legacy alias (pre-rename name) — kept so any older import or test that
+# still references DeepLearningDetector keeps working. New code should use
+# ResponseBodyModelDetector: the live Layer 3 model is not deep learning.
+DeepLearningDetector = ResponseBodyModelDetector
+
+
 if __name__ == "__main__":
-    detector = DeepLearningDetector()
+    detector = ResponseBodyModelDetector()
     # The target's response to a probe: a real SQL error page body.
     sample_body = ("Warning: mysql_fetch_array() expects parameter 1 to be resource, "
                    "boolean given. You have an error in your SQL syntax near "

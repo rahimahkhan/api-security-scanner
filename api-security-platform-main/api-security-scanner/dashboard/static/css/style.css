@@ -880,7 +880,7 @@ a.icon-btn:hover, .icon-btn:hover { color: #fff; background: rgba(255,255,255,0.
 .layer-fill { display: block; height: 100%; border-radius: 999px; }
 .layer-fill-sig { background: #0072ff; }
 .layer-fill-ml { background: #00a896; }
-.layer-fill-dl { background: #8b5cf6; }
+.layer-fill-body { background: #8b5cf6; }
 .layer-pts { font-weight: 700; white-space: nowrap; }
 .layer-mini { color: var(--muted); font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
 .live-finding {

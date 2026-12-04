@@ -21,7 +21,7 @@ from database.db import (
 from database.models import ScanSession, Finding
 from detection.signature import SignatureDetector
 from detection.ml_model import MLAnomalyDetector
-from detection.deep_learning import DeepLearningDetector
+from detection.deep_learning import ResponseBodyModelDetector
 from detection.risk_scorer import RiskScorer
 from reports.pdf_generator import PDFReportGenerator
 from reports.json_exporter import JSONReportExporter
@@ -77,7 +77,7 @@ def test_proof_confirmed_vs_model_suspected_distinction():
     scored = risk_scorer.calculate_risk(
         signature_result=sig_res,
         ml_result=ml_res,
-        dl_result=dl_res,
+        body_result=dl_res,
         endpoint_url="http://localhost:5001/api/v1/users",
         http_method="GET"
     )
@@ -101,7 +101,7 @@ def test_proof_confirmed_vs_model_suspected_distinction():
     scored_confirmed = risk_scorer.calculate_risk(
         signature_result=sig_proof,
         ml_result=ml_res,
-        dl_result=dl_res,
+        body_result=dl_res,
         endpoint_url="http://localhost:5001/api/v1/login",
         http_method="POST"
     )

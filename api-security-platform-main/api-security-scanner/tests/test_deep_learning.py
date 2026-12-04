@@ -1,9 +1,9 @@
 import pytest
-from detection.deep_learning import DeepLearningDetector
+from detection.deep_learning import ResponseBodyModelDetector
 from ml_pipeline.feature_extractor import FEATURE_KEYS
 
 def test_deep_learning_detector_inference():
-    detector = DeepLearningDetector()
+    detector = ResponseBodyModelDetector()
 
     # The target's response body to a probe: a real SQL error page.
     sql_error_body = ("Warning: mysql_fetch_array() expects parameter 1 to be "
@@ -40,7 +40,7 @@ def test_response_body_model_actually_loads():
     from pathlib import Path
     models_dir = Path(__file__).resolve().parent.parent / "models"
     assert (models_dir / "response_body_model.pkl").exists()
-    detector = DeepLearningDetector()
+    detector = ResponseBodyModelDetector()
     assert detector.body_model is not None
     # Legacy alias kept for interface stability.
     assert detector.lstm_model is detector.body_model

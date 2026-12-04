@@ -365,13 +365,13 @@ def test_model_load_failure_degrades_to_layer1_stubs(monkeypatch):
             raise MemoryError("simulated OOM during model load")
 
     monkeypatch.setattr(main, "MLAnomalyDetector", Exploding)
-    monkeypatch.setattr(main, "DeepLearningDetector", Exploding)
+    monkeypatch.setattr(main, "ResponseBodyModelDetector", Exploding)
     monkeypatch.setattr(main, "_detectors", None)
     monkeypatch.setattr(main, "_detector_classes", None)
-    _sig, ml, dl, _risk = main._get_detectors()
+    _sig, ml, body, _risk = main._get_detectors()
     out = ml.predict({})
     assert out["is_anomaly"] is False and out["points"] == 0
-    out = dl.analyze("body")
+    out = body.analyze("body")
     assert out["total_layer3_points"] == 0.0
 
 

@@ -165,6 +165,10 @@ class Finding(Base):
     # wrong whenever caps, weights or the proof bonus apply).
     signature_score = Column(Float, default=0.0)
     ml_score = Column(Float, default=0.0)
+    # Layer 3 (Response Body Model, ML) points. The column name is the
+    # legacy "lstm" from the retired LSTM era — kept because stored
+    # data and the Firestore field use it; the values are the current
+    # body model's points, not an LSTM's.
     lstm_score = Column(Float, default=0.0)
     recommendation = Column(Text, nullable=True)
     timestamp = Column(DateTime, default=datetime.utcnow)

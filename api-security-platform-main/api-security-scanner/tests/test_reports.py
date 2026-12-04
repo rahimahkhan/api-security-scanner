@@ -121,7 +121,7 @@ def test_risk_scorer_docstring_matches_integration_design():
     # Zohaib's order (2026-12-04): every layer is used in scoring; the
     # weights are the grid-search choice, both positive.
     assert RiskScorer.ML_WEIGHT == 0.60
-    assert RiskScorer.DL_WEIGHT == 1.00
+    assert RiskScorer.BODY_MODEL_WEIGHT == 1.00
     assert RiskScorer.UNPROVEN_SCORE_CAP < 70.0
 
 

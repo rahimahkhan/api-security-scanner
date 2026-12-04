@@ -63,7 +63,7 @@ def test_ranker_signal_cannot_confirm_without_signature_proof():
             "supervised_probability": 1.0,
             "supervised_points": 10.0,
         },
-        dl_result={"lstm_points": 0},
+        body_result={"lstm_points": 0},
         endpoint_url="http://example.test/login",
         http_method="POST",
         telemetry_data={"status_code": 200, "response_size": 100, "response_time": 0.1},

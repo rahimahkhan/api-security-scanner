@@ -103,7 +103,7 @@ def create_app():
     @app.route("/healthz")
     def healthz():
         """Cheap liveness probe for the host's health checks: touches
-        neither the database nor the ML/DL models, so it stays fast and
+        neither the database nor the ML models, so it stays fast and
         free even while a scan is running (or the database is down)."""
         return {"status": "ok"}, 200
 

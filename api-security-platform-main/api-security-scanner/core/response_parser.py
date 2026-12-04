@@ -20,7 +20,7 @@ from ml_pipeline.feature_extractor import (
 class ResponseParser:
     """
     Parses request/response telemetry data and extracts the canonical
-    response-differential feature vector for the ML/DL models.
+    response-differential feature vector for the ML models (Layers 2–3).
 
     The feature schema is defined once in ml_pipeline/feature_extractor.py
     (FEATURE_KEYS); this class is the serving-time entry point used by

@@ -40,7 +40,7 @@
     <p class="text-muted" style="font-size:0.82rem;">Real per-layer points recorded for this finding — never derived from the total score.</p>
     {% set sig_pts = (finding.signature_score or 0.0) | round(2) %}
     {% set ml_pts = (finding.ml_score or 0.0) | round(2) %}
-    {% set lstm_pts = (finding.lstm_score or 0.0) | round(2) %}
+    {% set body_pts = (finding.lstm_score or 0.0) | round(2) %}
     <div class="layer-rows">
         <div class="layer-row">
             <span class="layer-name">Layer 1 · Signature rules</span>
@@ -53,9 +53,9 @@
             <span class="layer-pts">{{ ml_pts }} / 25 pts</span>
         </div>
         <div class="layer-row">
-            <span class="layer-name">Layer 3 · Response-body text model</span>
-            <span class="layer-bar"><span class="layer-fill layer-fill-dl" style="width: {{ [lstm_pts / 15 * 100, 100] | min }}%"></span></span>
-            <span class="layer-pts">{{ lstm_pts }} / 15 pts</span>
+            <span class="layer-name">Layer 3 · Response Body Model (ML)</span>
+            <span class="layer-bar"><span class="layer-fill layer-fill-body" style="width: {{ [body_pts / 15 * 100, 100] | min }}%"></span></span>
+            <span class="layer-pts">{{ body_pts }} / 15 pts</span>
         </div>
     </div>
 </div>
