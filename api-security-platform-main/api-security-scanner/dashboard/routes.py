@@ -34,8 +34,8 @@ from dashboard.firebase_auth import (
     firebase_web_config, firebase_configured, verify_firebase_token,
 )
 from dashboard.results_grouping import (
-    build_finding_stats, group_findings, summarize_findings, VULN_STATUSES,
-    TOP_RISKS_COUNT, severity_key
+    build_finding_stats, canonical_path, group_findings, summarize_findings,
+    VULN_STATUSES, TOP_RISKS_COUNT, severity_key
 )
 from dashboard.vuln_guide_content import GUIDE_CHECKS, get_check
 from dashboard.friendly_attacks import (
@@ -1417,6 +1417,46 @@ def assistant_ask():
         scan_context = _assistant_scan_context()
     answer_html, actions = assistant_engine.answer(question, language, scan_context)
     return jsonify({"status": "ok", "answer_html": answer_html, "actions": actions})
+
+
+@dashboard_bp.route("/api/findings/<finding_id>/ai-solution", methods=["POST"])
+@rate_limited(limit=assistant_limit(), scope="assistant")
+def finding_ai_solution(finding_id):
+    """AI remediation steps for one finding the current user may view."""
+    finding = get_finding_by_id(finding_id)
+    if not finding:
+        return jsonify({"status": "error", "message": "Finding not found."}), 404
+    owner_id = finding.session.user_id if finding.session else None
+    if str(owner_id) != str(get_current_user_id()):
+        return jsonify({"status": "error", "message": "Finding not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    language = (data.get("language") or "en").strip().lower()
+    if language not in ("en", "ur", "ar", "es"):
+        language = "en"
+
+    endpoint = finding.endpoint
+    endpoint_url = endpoint.url if endpoint else (
+        finding.session.target_url if finding.session else "")
+    finding_context = {
+        "attack_type": finding.attack_type,
+        "finding_status": finding.finding_status,
+        "severity": finding.severity,
+        "method": endpoint.method if endpoint else "GET",
+        # Canonical path only: never send the target host, query string,
+        # payload, proof text or response data to the AI provider.
+        "path": canonical_path(endpoint_url or ""),
+        "parameter": (getattr(finding, "parameter", "") or "")[:100],
+        "recommendation": (finding.recommendation or "")[:500],
+    }
+    solution_html, engine = assistant_engine.solution_for_finding(
+        finding_context, language)
+    return jsonify({
+        "status": "ok",
+        "solution_html": solution_html,
+        "engine": engine,
+        "ai_mode": "live" if engine in ("gemini", "openai") else "offline",
+    })
 
 
 # ---------------------------------------------------------

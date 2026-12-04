@@ -427,6 +427,12 @@ try {
                 </summary>
                 <div class="attack-body">
                     {% if v.recommendation %}<p class="attack-fix"><strong>Fix:</strong> {{ v.recommendation }}</p>{% endif %}
+                    {% if v.top_finding_id %}
+                    <div class="ai-solution">
+                        <button class="btn btn-outline btn-sm ai-solution-btn" type="button" data-finding-id="{{ v.top_finding_id }}">Get AI solution</button>
+                        <div class="ai-solution-output" hidden></div>
+                    </div>
+                    {% endif %}
                     {% for inst in v.instances %}
                     <div class="instance-row">
                         <div class="instance-head">
@@ -460,6 +466,12 @@ try {
                 <p class="plain-sentence">{{ v.plain_sentence }}</p>
                 {% if v.found_in_text or v.tested_text %}<p class="found-in">{{ v.found_in_text }}{% if v.found_in_text and v.tested_text %} · {% endif %}{{ v.tested_text }}</p>{% endif %}
                 {% if v.recommendation %}<p class="attack-fix"><strong>Fix:</strong> {{ v.recommendation }}</p>{% endif %}
+                {% if v.top_finding_id %}
+                <div class="ai-solution">
+                    <button class="btn btn-outline btn-sm ai-solution-btn" type="button" data-finding-id="{{ v.top_finding_id }}">Get AI solution</button>
+                    <div class="ai-solution-output" hidden></div>
+                </div>
+                {% endif %}
                 <details class="tech-details">
                     <summary>Technical details</summary>
                     <div class="attack-body">
@@ -521,4 +533,5 @@ try {
     paint();
 })();
 </script>
+<script src="{{ url_for('static', filename='js/ai-solution.js') }}" defer></script>
 {% endblock %}

@@ -63,6 +63,10 @@
 <div class="card mb-2">
     <h3>How to fix it</h3>
     <p style="font-size:0.92rem; color:var(--text-2);">{{ finding.recommendation }}</p>
+    <div class="ai-solution">
+        <button class="btn btn-outline btn-sm ai-solution-btn" type="button" data-finding-id="{{ finding.id }}">Get AI solution</button>
+        <div class="ai-solution-output" hidden></div>
+    </div>
     <a class="btn btn-outline btn-sm mt-1" href="{{ url_for('dashboard.ai_assistant', q='Explain ' + finding.attack_type + ' and how to fix it') }}">Ask AI about this</a>
 </div>
 
@@ -77,4 +81,5 @@
 {% else %}
 <div class="card"><p>Finding detail record not found.</p></div>
 {% endif %}
+<script src="{{ url_for('static', filename='js/ai-solution.js') }}" defer></script>
 {% endblock %}
