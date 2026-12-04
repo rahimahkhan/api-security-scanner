@@ -59,13 +59,16 @@ def _pdf_text(pdf_path):
     return re.sub(r"\s+", " ", " ".join(fragments))
 
 
-def test_pdf_report_describes_advisory_layers_not_composite_score(tmp_path):
+def test_pdf_report_describes_scoring_truthfully(tmp_path):
     """Regression (2026-12-04): the PDF report once claimed the three
     detection layers compose the score ("three independent detection
-    layers", "composite score"). Reality since 2026-11-27: Layer 1's
-    proof-verified signature results determine the risk score and the
-    Confirmed grading; Layers 2/3 are advisory (weight 0), recorded and
-    shown per finding, used only to order unproven findings."""
+    layers", "composite score"); the wording fix then said the AI
+    layers "do not add to the score" (true while their weights were
+    0). Reality since the 2026-12-04 scoring integration: the
+    Confirmed grading is Layer 1's proof alone; the risk score is
+    anchored by Layer 1 with Layers 2/3 adding a small measured
+    corroboration contribution, bounded so no unproven finding can
+    reach the Critical band."""
     generator = PDFReportGenerator(output_dir=str(tmp_path))
     dummy_session = {
         "id": 1002,
@@ -89,15 +92,15 @@ def test_pdf_report_describes_advisory_layers_not_composite_score(tmp_path):
     # The corrected, truthful wording is present (executive summary +
     # methodology).
     assert "determined by Layer 1's proof-verified signature results" in text
-    assert "advisory" in text.lower()
-    assert "do not add to the score" in text
-    assert "carries no weight in the risk score" in text
-    # The stale composite-scoring claims are gone.
+    assert "corroboration" in text.lower()
+    # The stale claims from both earlier eras are gone.
+    assert "do not add to the score" not in text
+    assert "carries no weight in the risk score" not in text
     assert "composite score" not in text.lower()
     assert "three independent detection layers" not in text.lower()
 
 
-def test_html_report_describes_advisory_layers(tmp_path):
+def test_html_report_describes_scoring_truthfully(tmp_path):
     exporter = HTMLReportExporter(output_dir=str(tmp_path))
     dummy_session = {"id": 1003, "target_url": "http://example-target.org", "overall_risk_score": 55.5, "overall_severity": "Medium"}
     dummy_findings = [{"url": "http://example-target.org/api", "attack_type": "Security_Misconfiguration", "severity": "Medium", "risk_score": 55.5, "recommendation": "Check CSP headers."}]
@@ -105,18 +108,21 @@ def test_html_report_describes_advisory_layers(tmp_path):
     file_path = exporter.export(dummy_session, dummy_findings)
     html = Path(file_path).read_text(encoding="utf-8")
     assert "determined by Layer 1's proof-verified signature results" in html
-    assert "advisory anomaly scores" in html
-    assert "do not add to the score" in html
+    assert "corroboration contribution" in html
+    assert "do not add to the score" not in html
 
 
-def test_risk_scorer_docstring_matches_weight_zero_design():
+def test_risk_scorer_docstring_matches_integration_design():
     from detection.risk_scorer import RiskScorer
 
     doc = RiskScorer.__doc__ or ""
     assert "Combines point contributions" not in doc
-    assert "weighted 0" in doc
-    assert RiskScorer.ML_WEIGHT == 0.0
-    assert RiskScorer.DL_WEIGHT == 0.0
+    assert "weighted 0" not in doc
+    # Zohaib's order (2026-12-04): every layer is used in scoring; the
+    # weights are the grid-search choice, both positive.
+    assert RiskScorer.ML_WEIGHT == 0.05
+    assert RiskScorer.DL_WEIGHT == 0.10
+    assert RiskScorer.UNPROVEN_SCORE_CAP < 70.0
 
 
 def test_json_report_export():

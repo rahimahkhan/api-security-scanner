@@ -70,7 +70,12 @@ def severity_key(severity):
 #   the same key the results page groups by.
 # - "risk_score" is the highest risk_score across all findings (unchanged).
 # - Severity follows the detector thresholds, with the standing proof cap:
-#   CRITICAL requires at least one Confirmed finding.
+#   CRITICAL requires at least one Confirmed finding. (Since 2026-12-04
+#   the risk scorer also caps every unproven finding's score below 70,
+#   so a no-Confirmed session cannot reach CRITICAL through the top
+#   score either; this cap remains as the backstop for legacy stored
+#   scores. The two rules agree — checked in the 2026-12-04 scoring
+#   integration round.)
 VULN_STATUSES = frozenset({"Confirmed", "Suspected"})
 
 
@@ -441,12 +446,13 @@ def group_findings(findings):
         g["attack_count"] = len(g["vulns"])
         g["finding_count"] = sum(v["evidence_count"] for v in g["vulns"])
         g["fix_first"] = _fix_first_line(g)
-        # Advisory tiebreak (merge pass, measured): ML/DL points carry
-        # weight 0 in risk scores, but among groups tied on score+risk —
-        # the common case for Suspected findings, which all sit at the
-        # same pattern points — the group whose responses also look
-        # anomalous to Layers 2/3 ranks first. This is the triage role
-        # the models measured fit for; it never outranks proof/severity.
+        # Advisory tiebreak (merge pass, measured): ML/DL points now
+        # carry a small measured weight in risk scores (2026-12-04),
+        # but among groups tied on score+risk — the common case for
+        # Suspected findings, which all sit at the same pattern points
+        # — the group whose responses also look anomalous to Layers 2/3
+        # ranks first. This is the triage role the models measured fit
+        # for; it never outranks proof/severity.
         g["advisory"] = max(
             (float(v.get("ml_score") or 0.0) + float(v.get("lstm_score") or 0.0)
              for v in g["vulns"]),

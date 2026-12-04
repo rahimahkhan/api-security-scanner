@@ -30,7 +30,11 @@ def _sigmoid(z: float) -> float:
 
 class MLAnomalyDetector:
     """
-    Layer 2 — ML Anomaly advisory signals (experimental, response-differential).
+    Layer 2 — ML Anomaly signals (response-differential).
+
+    Its points enter the risk score at ML_WEIGHT (0.05 since 2026-12-04,
+    chosen by the grid search in evaluation/measure_score_weights.py)
+    as bounded corroboration — see detection/risk_scorer.py.
 
     Uses a trained Isolation Forest to score how anomalous a probe's *HTTP
     response* is relative to benign response telemetry (schema documented in

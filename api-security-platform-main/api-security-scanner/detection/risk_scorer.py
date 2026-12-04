@@ -10,12 +10,17 @@ from config.logging_config import logger
 class RiskScorer:
     """
     Risk Scoring Engine
-    The score is decided by Layer 1 (Signature): signature points plus the
-    proof bonus, normalized to 0-100, with severity assigned per category.
-    Layer 2 (Isolation Forest ML) and Layer 3 (response-body text model)
-    points are computed and recorded for display, but weighted 0 in the
-    total — they are advisory signals only (see the ablation note on
-    ML_WEIGHT below).
+    Layer 1 (Signature) anchors the score: signature points plus the
+    proof bonus. Layer 2 (Isolation Forest ML + supervised ranker) and
+    Layer 3 (response-body text model) add a small measured
+    corroboration contribution at ML_WEIGHT / DL_WEIGHT (chosen by the
+    2026-12-04 grid search in evaluation/measure_score_weights.py).
+    The AI layers contribute points, never the grade: Confirmed
+    remains proof-only, a finding whose signature layer never fired
+    scores 0 whatever the AI layers say, and an unproven finding is
+    capped below the Critical band (UNPROVEN_SCORE_CAP) — only
+    verified proof takes a score to 70 or beyond. Severity is
+    assigned per category (impact), separately from the score.
     """
 
     MAX_SIG_POINTS = 40.0
@@ -24,23 +29,39 @@ class RiskScorer:
     MAX_SUPERVISED_POINTS = 10.0
     MAX_TOTAL_POINTS = 100.0
 
-    # ML/DL weights in the aggregate score — 0.0 since 2026-11-27.
-    # Measured on the labeled pilot set (n=429 pairs, 30 positives;
-    # evaluation/measure_models.py): adding ML/DL points to the signature
-    # score LOWERS pooled PR-AUC (0.797 signature alone -> 0.769 shipped
-    # total). The Layer 3 reconstruction-error model was removed
-    # 2026-11-29 after the retrain (evaluation/retrain-v4.md measured it
-    # at PR-AUC 0.026 vs chance 0.021, near chance in every block). The
-    # ML anomaly score (0.225) and LSTM (0.339) both lose to a simple
-    # rule baseline (0.452). Until a model passes the ablation test, ML/DL
-    # are separate advisory signals, not part of the score: their points
-    # are still recorded (points_breakdown, ml_result, dl_result) so the
-    # UI and exports can show them, but they contribute 0 to total_score.
-    # This also fixes the "score exaggerates" problem: a Confirmed finding
-    # no longer reaches 100 by stacking statistical points on top of a
-    # 40-point signature — it scores 40 + 30 proof bonus = 70.
-    ML_WEIGHT = 0.0
-    DL_WEIGHT = 0.0
+    # ML/DL weights in the aggregate score.
+    # History: on the labeled pilot set (n=429 pairs, 30 positives;
+    # evaluation/measure_models.py) adding full-weight ML/DL points to
+    # the signature score LOWERED pooled PR-AUC (0.797 signature alone
+    # -> 0.769 shipped total), and the ML anomaly score (0.225) and the
+    # then-LSTM (0.339) both lost to a simple rule baseline (0.452), so
+    # both weights were set to 0 on 2026-11-27 and the AI layers were
+    # advisory only. The Layer 3 reconstruction-error model was removed
+    # 2026-11-29 after the retrain (evaluation/retrain-v4.md measured
+    # it at PR-AUC 0.026 vs chance 0.021, near chance in every block).
+    # 2026-12-04: after the dataset audit/growth (4,098 response-diff
+    # rows / 563 response bodies) and the retrain of both models, and
+    # on Zohaib's order that every layer be used in scoring, the
+    # weights were re-chosen by grid search
+    # (evaluation/measure_score_weights.py) on the 852 labeled session
+    # pairs (28 positives, 19 effective), with the AI components
+    # recomputed by the shipped models. Protocols: pooled rescore and
+    # grouped leave-one-group-out (LOGO — the stricter protocol, and
+    # the primary one). Baseline at (0, 0): pooled PR-AUC 0.616,
+    # effective-only 0.821, LOGO 0.711, within-Suspected 0.044.
+    # 84 positive candidates tie at the top (LOGO 0.780 and
+    # effective-only 0.985 at the reported 3-decimal precision): the
+    # ranking benefit saturates almost immediately, so the fixed
+    # selection rule (max LOGO, then effective-only, then the smallest
+    # total AI budget) chose the smallest budget on the plateau —
+    # ML_WEIGHT 0.05, DL_WEIGHT 0.10 -> pooled 0.769, effective-only
+    # 0.985, LOGO 0.780, within-Suspected 0.496. The maximum AI
+    # contribution is 0.05*(25+10) + 0.10*15 = 3.25 points: enough to
+    # corroborate and to order the unproven pile, far too small to
+    # manufacture a grade. All components are still recorded
+    # (points_breakdown, ml_result, dl_result) for the UI and exports.
+    ML_WEIGHT = 0.05
+    DL_WEIGHT = 0.10
     # Bonus added to the raw total when exploit proof is verified. A lone
     # confirmed signature scores 40; with this bonus it reaches 70.
     # NOTE (2026-11-29, scoring audit): 70 no longer means CRITICAL by
@@ -48,6 +69,11 @@ class RiskScorer:
     # below); the +30 bonus still lifts a Confirmed finding's numeric
     # score, but severity and confidence are separate fields.
     PROOF_BONUS_POINTS = 30.0
+    # Unproven findings are capped just below the Critical band (70):
+    # AI corroboration may raise an unproven score, but only verified
+    # proof (the bonus above) can take a finding to 70 or beyond
+    # (2026-12-04 integration rule).
+    UNPROVEN_SCORE_CAP = 69.99
 
     # Scoring audit (2026-11-29): severity is IMPACT, not proof.
     # A Confirmed XSS, a Confirmed SQLi and a Confirmed open redirect
@@ -301,17 +327,25 @@ class RiskScorer:
         **kwargs
     ) -> Dict[str, Any]:
         """
-        Calculates combined risk score from all 3 detection layers using Hybrid Confidence Multiplier.
+        Calculates the combined risk score from all 3 detection layers.
 
-        Confidence rule:
-        - Verified exploit proof forces confidence to 1.0 (deterministic proof
-          outranks statistical consensus), adds PROOF_BONUS_POINTS, and is the
-          only path to CRITICAL severity. A lone confirmed signature (40 pts)
-          + proof bonus (30) = 70 = CRITICAL even when only one layer
+        Composition (2026-12-04 integration):
+        - raw = signature points (<= 40)
+              + ML_WEIGHT * (ML points <= 25 + supervised points <= 10)
+              + DL_WEIGHT * (Layer 3 points <= 15)
+              + PROOF_BONUS_POINTS when exploit proof is verified,
+          capped at 100.
+        - Confidence is 1.0 whenever the signature layer fired and 0.0
+          when it did not — AI points alone never create a score.
+        - An UNPROVEN finding is further capped at UNPROVEN_SCORE_CAP
+          (69.99), just below the Critical band: only verified proof
+          takes a score to 70 or beyond. A lone confirmed signature
+          (40 pts) + proof bonus (30) = 70 even when only one layer
           triggered — proof, not layer count, is the deciding rule.
-        - Without proof, confidence comes from layer agreement: 3 layers = 1.0,
-          2 layers = 0.75, 1 layer = 0.35, none = 0.0.
-        Suspected (unproven) findings are capped at HIGH regardless of score.
+        - finding_status / is_vulnerable are decided by proof alone;
+          the AI layers contribute points, never the grade. Per-finding
+          severity is the attack category's impact (CATEGORY_SEVERITY),
+          not a threshold on this score.
         """
         telemetry = kwargs.get("telemetry_data", {}) or {}
         resp_status = telemetry.get("status_code", kwargs.get("status_code", 200))
@@ -438,11 +472,11 @@ class RiskScorer:
             1 if ml_is_anomaly else 0,
             1 if dl_is_suspicious else 0
         ])
-        # ML/DL are advisory (weight 0) — their agreement must not discount
-        # the signature score either. The old hybrid multiplier shrank a
-        # signature-only finding to 0.35x, which is part of why the shipped
-        # total underperformed raw signature points in the ablation. The
-        # multiplier is now 1.0 whenever the signature layer fired;
+        # ML/DL agreement must not discount the signature score either.
+        # The old hybrid multiplier shrank a signature-only finding to
+        # 0.35x, which is part of why the shipped total underperformed
+        # raw signature points in the 2026-11-27 ablation. The
+        # multiplier is 1.0 whenever the signature layer fired;
         # layers_triggered is still counted (all three layers) for display.
         if has_proof:
             confidence, layers_triggered = 1.0, max(layers_triggered, 1)
@@ -450,9 +484,10 @@ class RiskScorer:
             confidence = 1.0 if signature_triggered else 0.0
 
         # Calculate combined total score with confidence weighting.
-        # ML/DL points carry weight 0 (see ML_WEIGHT/DL_WEIGHT above): the
-        # aggregate is the signature score (+ proof bonus). Their points are
-        # recorded in points_breakdown as advisory signals.
+        # ML/DL points enter at their measured weights (see
+        # ML_WEIGHT/DL_WEIGHT above): the aggregate is the signature
+        # score + bounded AI corroboration (+ proof bonus). All
+        # components are recorded in points_breakdown.
         raw_total = (
             sig_points
             + self.ML_WEIGHT * (ml_points + supervised_points)
@@ -466,6 +501,11 @@ class RiskScorer:
             # confidence multiplier so proof is never discounted.
             raw_total += self.PROOF_BONUS_POINTS
         final_risk_score = round(max(0.0, min(self.MAX_TOTAL_POINTS, raw_total * confidence)), 2)
+        if not has_proof:
+            # Integration rule (2026-12-04): AI corroboration may raise
+            # an unproven finding, but never into the Critical band —
+            # crossing 70 is reserved for verified proof.
+            final_risk_score = min(final_risk_score, self.UNPROVEN_SCORE_CAP)
         # Scoring audit (2026-11-29): severity is the category's IMPACT,
         # not the proof-based score. A Confirmed open redirect is Medium
         # severity with Confirmed confidence; a Suspected SQLi is Critical
@@ -505,10 +545,10 @@ class RiskScorer:
         # D3: a passive observation the signature layer deliberately labeled
         # "Informational" (e.g. missing security headers — a hygiene note, not
         # an attack signal) must stay Informational when there is no verified
-        # proof. ML/DL anomaly points are advisory (weight 0) and no longer
-        # contribute to the numeric score, but the status — which is what
-        # vulnerability counts are driven by — must not be promoted to
-        # "Suspected" by statistical signal alone.
+        # proof. ML/DL points contribute a bounded share to the numeric
+        # score, but the status — which is what vulnerability counts are
+        # driven by — must not be promoted to "Suspected" by statistical
+        # signal alone.
         sig_status = str(signature_result.get("finding_status") or "").lower()
         if signature_triggered and not has_proof and sig_status == "informational":
             finding_status = "Informational"
@@ -539,7 +579,7 @@ class RiskScorer:
         elif final_risk_score > 0.0:
             proof_poc = f"Signature score ({final_risk_score}/100); exploit proof not established"
             if layers_triggered > 1:
-                proof_poc += f" (ML/DL advisory signals also fired: {layers_triggered}/3 layers)"
+                proof_poc += f" (ML/DL corroboration also fired: {layers_triggered}/3 layers)"
         else:
             proof_poc = "No vulnerability or anomaly criteria met"
 
