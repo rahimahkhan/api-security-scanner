@@ -947,7 +947,8 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
 # and reused by every later scan. If a model fails to load — including
 # MemoryError under memory pressure — the scan continues on Layer 1
 # alone with the layer marked unavailable (Layers 2/3 contribute a
-# bounded corroboration share of at most 3.25 points since 2026-12-04,
+# bounded corroboration share of at most 36 points since the
+# 2026-12-04 round-2 re-measurement (ML_WEIGHT 0.60 / DL_WEIGHT 1.00),
 # so a failed model costs a finding at most that much score; grades are
 # unaffected, exactly as when a model file is missing).
 # ---------------------------------------------------------------------------

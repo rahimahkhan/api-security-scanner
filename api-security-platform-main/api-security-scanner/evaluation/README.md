@@ -137,6 +137,21 @@ corroboration" — stronger than "advisory" (their points do reach the
 score), never stronger than that (they decide no grade). Full table:
 README.md, row 18 of the fix table.
 
+**Round-2 update (2026-12-04, later the same day): the weights moved
+again — by measurement, on Zohaib's instruction that the weights
+follow the training.** The corpora grew a second time (5,667 /
+1,115 rows, new target families), both models were retrained, and
+the grid search was re-run on the enlarged pool (n=3,058 pairs, 925
+positives, 722 effective, 11 groups). The retrained models' optimum
+is ML_WEIGHT 0.60, DL_WEIGHT 1.00 (pooled 0.789, effective-only
+0.804, LOGO 0.832, within-Suspected 0.665; the previously shipped
+(0.05, 0.10) scores 0.760 / 0.768 / 0.826 / 0.603 on the same pool).
+The maximum AI contribution is now 36 points; a proven finding with
+full AI agreement reaches the 100 ceiling, and the unproven cap
+(69.99) is load-bearing — an unproven raw score can reach 76. The
+claim discipline is unchanged: "bounded measured corroboration",
+never a grade. Full table: README.md, row 19 of the fix table.
+
 ### Retraining plan (2026-11-27)
 
 Do NOT retrain on the 429 pairs — not credible. Retraining needs the

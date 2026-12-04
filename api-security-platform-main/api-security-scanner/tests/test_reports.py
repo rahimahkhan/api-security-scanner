@@ -120,8 +120,8 @@ def test_risk_scorer_docstring_matches_integration_design():
     assert "weighted 0" not in doc
     # Zohaib's order (2026-12-04): every layer is used in scoring; the
     # weights are the grid-search choice, both positive.
-    assert RiskScorer.ML_WEIGHT == 0.05
-    assert RiskScorer.DL_WEIGHT == 0.10
+    assert RiskScorer.ML_WEIGHT == 0.60
+    assert RiskScorer.DL_WEIGHT == 1.00
     assert RiskScorer.UNPROVEN_SCORE_CAP < 70.0
 
 

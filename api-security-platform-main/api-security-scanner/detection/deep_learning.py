@@ -25,13 +25,16 @@ class DeepLearningDetector:
     captured response bodies (exploit-effect responses vs normal
     responses — see ml_pipeline/train_response_body_model.py). The model
     measures the target's behavior, never our own payload text. Its
-    points enter the risk score at DL_WEIGHT (0.10 since 2026-12-04,
-    chosen by the grid search in evaluation/measure_score_weights.py)
+    points enter the risk score at DL_WEIGHT (1.00 since the
+    2026-12-04 round-2 re-measurement, chosen by the grid search in
+    evaluation/measure_score_weights.py)
     as bounded corroboration: recorded alongside findings, able to
     raise a score, never able to create one or decide a grade. (From
     2026-11-27 to 2026-12-04 its weight was 0 — the labeled pilot
     measurement then showed full-weight AI points lowering the score's
-    quality; see the ML_WEIGHT note in detection/risk_scorer.py.)
+    quality; the round-1 integration set it to 0.10, and the round-2
+    retrain on the enlarged corpora measured the full weight as the
+    optimum; see the ML_WEIGHT note in detection/risk_scorer.py.)
 
     History: Layer 3 was a PyTorch character LSTM until 2026-12-04. The
     LSTM's weights were 116 KB, but the torch runtime cost ~440 MB of

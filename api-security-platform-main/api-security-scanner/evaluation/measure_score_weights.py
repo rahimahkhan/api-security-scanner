@@ -51,6 +51,20 @@ LOGO 0.780 / eff 0.985 — the plateau is flat, so the smallest budget
 on the plateau (0.05, 0.10) is the measurement's answer, not the
 largest. Both weights are constrained positive per the order above;
 the (0, 0) shipped baseline is printed for reference only.
+
+Round 2 (2026-12-04, later the same day): after the corpora grew
+(response_diff 5,667 rows / response_bodies 1,115) and both models
+were retrained, this script was re-run on the enlarged labeled pool
+(n=3,058 pairs, 925 positives, 722 effective, 11 groups). Baseline
+(0, 0): pooled 0.535, eff 0.557, LOGO 0.694, within-Suspected
+0.315. The previously shipped weights (0.05, 0.10), scored with the
+retrained models on this pool: pooled 0.760, eff 0.768, LOGO 0.826,
+within-Suspected 0.603. The old models' optimum on this pool was
+(0.25, 0.15) = 0.729 / 0.737 / 0.832 / 0.588. The retrained models'
+optimum under the same fixed rule: (0.60, 1.00) = pooled 0.789,
+eff 0.804, LOGO 0.832, within-Suspected 0.665 — and those are the
+weights RiskScorer now ships (Zohaib's instruction: the weights
+follow the training).
 """
 from __future__ import annotations
 
