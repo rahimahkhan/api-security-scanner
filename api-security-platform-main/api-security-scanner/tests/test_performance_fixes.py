@@ -265,6 +265,10 @@ def test_public_pages_have_no_placeholders(app):
             assert marker not in html, (path, marker)
     about = client.get("/about").data.decode()
     assert "three detection layers" in about
+    # Scoring truth (2026-12-04): Layer 1 proof decides; the AI layers advise.
+    assert "verdict and the risk score come from the proof-verified signature rules" in about
+    assert "advisory scores only" in about
+    assert "scores every response through three detection layers" not in about
 
 
 def test_sql_injection_owasp_label():
