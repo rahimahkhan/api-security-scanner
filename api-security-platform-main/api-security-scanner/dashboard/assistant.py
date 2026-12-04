@@ -22,10 +22,10 @@ from typing import Optional
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
 GOOGLE_AI_API_KEY = os.getenv("GOOGLE_AI_API_KEY", "").strip()  # Gemini free tier
-# Floating alias on purpose: Google retires pinned versions (gemini-2.0-flash
-# died 2026-06-01 and silently broke this). Env override for pinning if wanted.
-GOOGLE_AI_MODEL = os.getenv("GOOGLE_AI_MODEL", "gemini-flash-latest").strip() or "gemini-flash-latest"
-_GEMINI_FALLBACK_MODELS = ["gemini-flash-latest", "gemini-flash-lite-latest"]
+# Flash-Lite first: its free-tier daily allowance is far larger than Flash's,
+# which matters for FYP demos. GOOGLE_AI_MODEL can still override the primary.
+GOOGLE_AI_MODEL = os.getenv("GOOGLE_AI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+_GEMINI_FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
 
 SYSTEM_PROMPT = """You are the Xploiter AI Assistant. Xploiter is an API security scanner.
 
@@ -266,9 +266,10 @@ def _gemini_once(model, question, lang_name, scan_context):
 def _gemini_answer(question: str, language: str, scan_context: Optional[str]):
     """Ask Google's Gemini API (free tier). Tries each model in turn.
 
-    Retired model names (404) move to the next model immediately; transient
-    5xx/timeouts are retried a few times; quota/auth errors fail fast with a
-    clear message. Raises the last error if every model fails.
+    Retired model names (404) and per-model quota exhaustion (429) move to
+    the next model immediately; transient 5xx/timeouts are retried a few
+    times; auth errors fail fast with a clear message. Raises the last error
+    if every model fails.
     """
     import time
     import urllib.error
@@ -276,6 +277,7 @@ def _gemini_answer(question: str, language: str, scan_context: Optional[str]):
     if language == "auto":
         lang_name = "the user's language (auto-detect from their question)"
     last_exc = None
+    quota_models = []
     for model in _gemini_models():
         for attempt in range(3):
             try:
@@ -283,7 +285,8 @@ def _gemini_answer(question: str, language: str, scan_context: Optional[str]):
             except urllib.error.HTTPError as exc:
                 last_exc = exc
                 if exc.code == 429:
-                    raise RuntimeError(f"Gemini quota exceeded for model {model} (429). Try again tomorrow or use a paid key.")
+                    quota_models.append(model)
+                    break  # quota is per model: try the next Flash-Lite model
                 if exc.code in (404, 400):
                     break  # retired/unknown model or bad request: try next model
                 if exc.code in (401, 403):
@@ -292,6 +295,12 @@ def _gemini_answer(question: str, language: str, scan_context: Optional[str]):
             except (OSError, TimeoutError) as exc:
                 last_exc = exc  # network/timeout: transient, retry below
             time.sleep(1.5 * (attempt + 1))
+    if quota_models and len(quota_models) == len(_gemini_models()):
+        raise RuntimeError(
+            "Gemini quota exceeded for all configured models (429): "
+            + ", ".join(quota_models)
+            + ". Try again tomorrow or use a paid key."
+        )
     raise last_exc if last_exc else RuntimeError("Gemini: all models failed")
 
 
