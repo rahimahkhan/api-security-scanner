@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Script to provision and install trained ML/DL model artifacts into scanner models directory."""
+"""Script to provision and install trained ML model artifacts (Layers 2-3) into scanner models directory."""
 import argparse
 import shutil
 import sys
@@ -26,7 +26,7 @@ def install_bundle(bundle_dir: Path, target_dir: Path) -> bool:
     installed = []
     missing = []
 
-    print(f"[+] Provisioning ML/DL artifacts from {bundle_dir} -> {target_dir}...")
+    print(f"[+] Provisioning ML artifacts from {bundle_dir} -> {target_dir}...")
 
     for artifact in EXPECTED_ARTIFACTS:
         src = bundle_dir / artifact
@@ -50,7 +50,7 @@ def install_bundle(bundle_dir: Path, target_dir: Path) -> bool:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Install and provision ML/DL bundle artifacts.")
+    parser = argparse.ArgumentParser(description="Install and provision ML bundle artifacts (Layers 2-3).")
     parser.add_argument(
         "--bundle",
         type=Path,

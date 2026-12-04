@@ -1,12 +1,12 @@
 """Scoring-integration invariants (2026-12-04).
 
 Zohaib's order: every layer is used in scoring — ML_WEIGHT and
-DL_WEIGHT are positive (chosen by the grid search in
+BODY_MODEL_WEIGHT are positive (chosen by the grid search in
 evaluation/measure_score_weights.py). Round 2 (2026-12-04): after
 the second dataset growth and retrain, the grid search was re-run on
 the enlarged pool (n=3,058 pairs) and, on Zohaib's instruction that
 the weights follow the training, the retrained models' measured
-optimum ships: ML_WEIGHT 0.60, DL_WEIGHT 1.00 (max AI contribution
+optimum ships: ML_WEIGHT 0.60, BODY_MODEL_WEIGHT 1.00 (max AI contribution
 36 points). These tests pin the inviolable rules of that integration:
 
 (a) maximum AI points with NO signature trigger score 0;
@@ -42,7 +42,7 @@ def _sig(matched=True, proof=False, points=40.0, status=None, attack="SQL_Inject
 
 def test_weights_are_positive_and_recorded():
     assert RiskScorer.ML_WEIGHT > 0.0
-    assert RiskScorer.DL_WEIGHT > 0.0
+    assert RiskScorer.BODY_MODEL_WEIGHT > 0.0
 
 
 def test_a_max_ai_without_signature_scores_zero():
@@ -68,7 +68,7 @@ def test_b_unproven_max_ai_stays_below_critical_band():
 
 def test_b_unproven_cap_holds_even_at_full_weights(monkeypatch):
     monkeypatch.setattr(RiskScorer, "ML_WEIGHT", 1.0)
-    monkeypatch.setattr(RiskScorer, "DL_WEIGHT", 1.0)
+    monkeypatch.setattr(RiskScorer, "BODY_MODEL_WEIGHT", 1.0)
     res = RiskScorer().calculate_risk(
         _sig(matched=True, proof=False), MAX_ML, MAX_DL,
         "http://localhost/api", "GET", telemetry_data=TELEMETRY)
@@ -92,7 +92,7 @@ def test_c_proven_max_ai_reaches_100_ceiling():
 
 def test_c_proven_total_never_exceeds_100_at_full_weights(monkeypatch):
     monkeypatch.setattr(RiskScorer, "ML_WEIGHT", 1.0)
-    monkeypatch.setattr(RiskScorer, "DL_WEIGHT", 1.0)
+    monkeypatch.setattr(RiskScorer, "BODY_MODEL_WEIGHT", 1.0)
     res = RiskScorer().calculate_risk(
         _sig(matched=True, proof=True), MAX_ML, MAX_DL,
         "http://localhost/api", "GET", telemetry_data=TELEMETRY)
@@ -126,11 +126,11 @@ def test_e_points_breakdown_records_all_components():
     bd = res["points_breakdown"]
     for key in ("signature_points", "ml_points", "lstm_points",
                 "supervised_points", "raw_total_points",
-                "ml_weight", "dl_weight", "confidence_multiplier"):
+                "ml_weight", "body_model_weight", "confidence_multiplier"):
         assert key in bd, key
     assert bd["signature_points"] == 40.0
     assert bd["ml_points"] == 25.0
     assert bd["supervised_points"] == 10.0
     assert bd["lstm_points"] == 15.0
     assert bd["ml_weight"] == RiskScorer.ML_WEIGHT
-    assert bd["dl_weight"] == RiskScorer.DL_WEIGHT
+    assert bd["body_model_weight"] == RiskScorer.BODY_MODEL_WEIGHT

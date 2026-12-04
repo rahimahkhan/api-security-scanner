@@ -37,6 +37,11 @@ MAX_DOC_BYTES = 850_000
 PAYLOAD_VERSION = 1
 
 # Finding fields, full name -> compact payload key. Order is stable.
+# These compact keys are a STORED format: payload documents already in
+# the database use them, so they never change. In particular "dl" is
+# the legacy tag for the lstm_score field — the Layer 3 (Response Body
+# Model) points; the tag predates the 2026-12-04 rename and is kept so
+# stored payloads stay readable.
 _FIELD_KEYS = [
     ("attack_type", "a"),
     ("severity", "s"),

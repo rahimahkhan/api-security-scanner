@@ -12,8 +12,8 @@ class RiskScorer:
     Risk Scoring Engine
     Layer 1 (Signature) anchors the score: signature points plus the
     proof bonus. Layer 2 (Isolation Forest ML + supervised ranker) and
-    Layer 3 (response-body text model) add a measured corroboration
-    contribution at ML_WEIGHT / DL_WEIGHT (the round-2 grid-search
+    Layer 3 (Response Body Model, ML) add a measured corroboration
+    contribution at ML_WEIGHT / BODY_MODEL_WEIGHT (the round-2 grid-search
     optimum, re-measured 2026-12-04 in
     evaluation/measure_score_weights.py on the enlarged labeled pool;
     see the ML_WEIGHT note below). The AI layers contribute points,
@@ -28,11 +28,13 @@ class RiskScorer:
 
     MAX_SIG_POINTS = 40.0
     MAX_ML_POINTS = 25.0
-    MAX_LSTM_POINTS = 15.0
+    MAX_BODY_MODEL_POINTS = 15.0
     MAX_SUPERVISED_POINTS = 10.0
     MAX_TOTAL_POINTS = 100.0
 
-    # ML/DL weights in the aggregate score.
+    # The two ML layers' weights in the aggregate score (Layer 2 at
+    # ML_WEIGHT, Layer 3 — the Response Body Model — at
+    # BODY_MODEL_WEIGHT).
     # History: on the labeled pilot set (n=429 pairs, 30 positives;
     # evaluation/measure_models.py) adding full-weight ML/DL points to
     # the signature score LOWERED pooled PR-AUC (0.797 signature alone
@@ -77,12 +79,13 @@ class RiskScorer:
     # (0.05, 0.10) with the retrained models = 0.760 / 0.768 / 0.826 /
     # 0.603; the OLD models' optimum on this pool was (0.25, 0.15) =
     # 0.729 / 0.737 / 0.832 / 0.588. The RETRAINED models' optimum is
-    # ML_WEIGHT 0.60, DL_WEIGHT 1.00 = pooled 0.789, effective-only
-    # 0.804, LOGO 0.832, within-Suspected 0.665 — the retrained models
-    # extract more signal from the same pairs, so the measurement now
-    # supports a much larger AI share. On Zohaib's instruction
-    # ("weight will be changed by you according to the training") the
-    # measured optimum is what ships:
+    # ML_WEIGHT 0.60, BODY_MODEL_WEIGHT 1.00 (the second weight was
+    # named DL_WEIGHT until the rename note below) = pooled 0.789,
+    # effective-only 0.804, LOGO 0.832, within-Suspected 0.665 — the
+    # retrained models extract more signal from the same pairs, so
+    # the measurement now supports a much larger AI share. On
+    # Zohaib's instruction ("weight will be changed by you according
+    # to the training") the measured optimum is what ships:
     #   maximum AI contribution = 0.60*(25+10) + 1.00*15 = 36.0 points;
     #   a proven finding's raw maximum is 40 + 30 + 36 = 106, so the
     #   MAX_TOTAL_POINTS cap binds and the proven ceiling is 100.0 —
@@ -92,8 +95,18 @@ class RiskScorer:
     #   the cap is load-bearing at these weights, not a formality.
     # The fences are unchanged: grades stay proof-only, AI alone
     # scores 0, and no unproven finding crosses 70.
+    #
+    # RENAME (2026-12-04, on Zohaib's order): DL_WEIGHT is now
+    # BODY_MODEL_WEIGHT. Layer 3's live model is the char n-gram
+    # TF-IDF + logistic-regression Response Body Model — classical
+    # ML, not deep learning (the PyTorch LSTM it replaced was
+    # retired the same day; see detection/deep_learning.py). The old
+    # name survives only in the dated history above and in stored
+    # interface keys (lstm_probability / lstm_points / lstm_score /
+    # dl_result), which are kept so stored scan payloads stay
+    # readable; the values behind those keys are the body model's.
     ML_WEIGHT = 0.60
-    DL_WEIGHT = 1.00
+    BODY_MODEL_WEIGHT = 1.00
     # Bonus added to the raw total when exploit proof is verified. A lone
     # confirmed signature scores 40; with this bonus it reaches 70.
     # NOTE (2026-11-29, scoring audit): 70 no longer means CRITICAL by
@@ -105,7 +118,7 @@ class RiskScorer:
     # AI corroboration may raise an unproven score, but only verified
     # proof (the bonus above) can take a finding to 70 or beyond
     # (2026-12-04 integration rule). At the round-2 weights
-    # (ML_WEIGHT 0.60 / DL_WEIGHT 1.00) an unproven finding's raw score
+    # (ML_WEIGHT 0.60 / BODY_MODEL_WEIGHT 1.00) an unproven finding's raw score
     # can reach 76, so this cap is LOAD-BEARING: it is the only thing
     # standing between maximum AI agreement and the Critical band for
     # a finding with no proof. Do not raise it.
@@ -337,11 +350,11 @@ class RiskScorer:
         }
 
     @staticmethod
-    def calculate_hybrid_confidence(sig_matched: bool, ml_is_anomaly: bool, dl_is_suspicious: bool):
+    def calculate_hybrid_confidence(sig_matched: bool, ml_is_anomaly: bool, body_is_suspicious: bool):
         layers_triggered = sum([
             1 if sig_matched else 0,
             1 if ml_is_anomaly else 0,
-            1 if dl_is_suspicious else 0
+            1 if body_is_suspicious else 0
         ])
 
         if layers_triggered == 3:
@@ -357,7 +370,7 @@ class RiskScorer:
         self,
         signature_result: Dict[str, Any],
         ml_result: Dict[str, Any],
-        dl_result: Dict[str, Any],
+        body_result: Dict[str, Any],
         endpoint_url: str = "",
         http_method: str = "GET",
         **kwargs
@@ -368,7 +381,7 @@ class RiskScorer:
         Composition (2026-12-04 integration):
         - raw = signature points (<= 40)
               + ML_WEIGHT * (ML points <= 25 + supervised points <= 10)
-              + DL_WEIGHT * (Layer 3 points <= 15)
+              + BODY_MODEL_WEIGHT * (Layer 3 points <= 15)
               + PROOF_BONUS_POINTS when exploit proof is verified,
           capped at 100.
         - Confidence is 1.0 whenever the signature layer fired and 0.0
@@ -430,7 +443,7 @@ class RiskScorer:
                 },
                 "signature_result": signature_result,
                 "ml_result": ml_result,
-                "dl_result": dl_result,
+                "dl_result": body_result,
                 "recommendation": self.SEVERITY_RECOMMENDATIONS["Low"]
             }
 
@@ -469,13 +482,13 @@ class RiskScorer:
                 },
                 "signature_result": signature_result,
                 "ml_result": ml_result,
-                "dl_result": dl_result,
+                "dl_result": body_result,
                 "recommendation": self.SEVERITY_RECOMMENDATIONS["Low"]
             }
 
         # Section 4: Layer Point Calculations
         ml_points = min(float(ml_result.get("points", 0.0)), self.MAX_ML_POINTS)
-        lstm_points = min(float(dl_result.get("lstm_points", 0.0)), self.MAX_LSTM_POINTS)
+        body_points = min(float(body_result.get("lstm_points", 0.0)), self.MAX_BODY_MODEL_POINTS)
         supervised_points = min(float(ml_result.get("supervised_points", 0.0)), self.MAX_SUPERVISED_POINTS)
 
         # Triggered Layer Conditions. A signature match is a detection signal;
@@ -491,7 +504,7 @@ class RiskScorer:
         sig_points = min(sig_points_raw, self.MAX_SIG_POINTS) if signature_triggered else 0.0
 
         ml_is_anomaly = bool(ml_result.get("is_anomaly", False) or ml_points >= 10.0)
-        # dl_is_suspicious: the response-body text model (Layer 3). It is
+        # body_is_suspicious: the Response Body Model (Layer 3, ML). It is
         # trained on real target response bodies (exploit-effect vs
         # normal), so a high probability IS target evidence — unlike the
         # retired payload-text LSTM, which only described our own input
@@ -499,9 +512,9 @@ class RiskScorer:
         # on the training corpus the shipped model scores benign bodies
         # <= 0.37 and exploit-effect bodies >= 0.88 (measured 2026-12-04;
         # the PyTorch LSTM it replaced measured <= 0.47 / >= 0.88).
-        dl_is_suspicious = bool(
-            dl_result.get("is_anomaly", False)
-            or float(dl_result.get("lstm_probability", 0.0)) >= 0.8
+        body_is_suspicious = bool(
+            body_result.get("is_anomaly", False)
+            or float(body_result.get("lstm_probability", 0.0)) >= 0.8
         )
 
         # Deterministic proof is stronger evidence than statistical consensus.
@@ -510,9 +523,9 @@ class RiskScorer:
         layers_triggered = sum([
             1 if signature_triggered else 0,
             1 if ml_is_anomaly else 0,
-            1 if dl_is_suspicious else 0
+            1 if body_is_suspicious else 0
         ])
-        # ML/DL agreement must not discount the signature score either.
+        # ML agreement (Layers 2–3) must not discount the signature score either.
         # The old hybrid multiplier shrank a signature-only finding to
         # 0.35x, which is part of why the shipped total underperformed
         # raw signature points in the 2026-11-27 ablation. The
@@ -524,14 +537,14 @@ class RiskScorer:
             confidence = 1.0 if signature_triggered else 0.0
 
         # Calculate combined total score with confidence weighting.
-        # ML/DL points enter at their measured weights (see
-        # ML_WEIGHT/DL_WEIGHT above): the aggregate is the signature
+        # The ML layers' points enter at their measured weights (see
+        # ML_WEIGHT/BODY_MODEL_WEIGHT above): the aggregate is the signature
         # score + bounded AI corroboration (+ proof bonus). All
         # components are recorded in points_breakdown.
         raw_total = (
             sig_points
             + self.ML_WEIGHT * (ml_points + supervised_points)
-            + self.DL_WEIGHT * lstm_points
+            + self.BODY_MODEL_WEIGHT * body_points
         )
         if has_proof:
             # Verified exploit proof is the strongest possible signal. A lone
@@ -585,7 +598,7 @@ class RiskScorer:
         # D3: a passive observation the signature layer deliberately labeled
         # "Informational" (e.g. missing security headers — a hygiene note, not
         # an attack signal) must stay Informational when there is no verified
-        # proof. ML/DL points contribute a bounded share to the numeric
+        # proof. The ML layers' points contribute a bounded share to the numeric
         # score, but the status — which is what vulnerability counts are
         # driven by — must not be promoted to "Suspected" by statistical
         # signal alone.
@@ -619,7 +632,7 @@ class RiskScorer:
         elif final_risk_score > 0.0:
             proof_poc = f"Signature score ({final_risk_score}/100); exploit proof not established"
             if layers_triggered > 1:
-                proof_poc += f" (ML/DL corroboration also fired: {layers_triggered}/3 layers)"
+                proof_poc += f" (Layer 2/3 ML corroboration also fired: {layers_triggered}/3 layers)"
         else:
             proof_poc = "No vulnerability or anomaly criteria met"
 
@@ -653,16 +666,16 @@ class RiskScorer:
             "points_breakdown": {
                 "signature_points": sig_points,
                 "ml_points": ml_points,
-                "lstm_points": lstm_points,
+                "lstm_points": body_points,
                 "supervised_points": supervised_points,
                 "ml_weight": self.ML_WEIGHT,
-                "dl_weight": self.DL_WEIGHT,
+                "body_model_weight": self.BODY_MODEL_WEIGHT,
                 "raw_total_points": raw_total,
                 "confidence_multiplier": confidence
             },
             "signature_result": signature_result,
             "ml_result": ml_result,
-            "dl_result": dl_result,
+            "dl_result": body_result,
             "recommendation": recommendation
         }
 
@@ -675,9 +688,9 @@ if __name__ == "__main__":
 
     mock_sig = {"matched": True, "attack_type": "SQL_Injection", "points": 90, "pattern_matched": "1=1"}
     mock_ml = {"is_anomaly": True, "anomaly_score": 0.65, "points": 26.0}
-    mock_dl = {"lstm_probability": 0.85, "lstm_points": 25.5}
+    mock_body = {"lstm_probability": 0.85, "lstm_points": 25.5}
 
-    res = scorer.calculate_risk(mock_sig, mock_ml, mock_dl, "http://localhost:5000/api/users", "GET")
+    res = scorer.calculate_risk(mock_sig, mock_ml, mock_body, "http://localhost:5000/api/users", "GET")
     print("\n[+] Risk Scorer Output:")
     for k, v in res.items():
         print(f"  {k}: {v}")

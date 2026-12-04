@@ -84,10 +84,10 @@ def test_risk_scorer_gates_timeout_to_zero():
     sig = {"matched": False, "has_proof": False, "is_vulnerable": False,
            "points": 0, "finding_status": "UNREACHABLE / NETWORK_DROPPED"}
     ml = {"is_anomaly": True, "points": 8.5}
-    dl = {"lstm_points": 15.0,
+    body = {"lstm_points": 15.0,
           "total_layer3_points": 15.0}
     out = RiskScorer().calculate_risk(
-        sig, ml, dl, "http://t/", "GET",
+        sig, ml, body, "http://t/", "GET",
         telemetry_data={"status_code": 408, "response_size": 0,
                         "response_time": 31.2},
     )

@@ -152,6 +152,15 @@ full AI agreement reaches the 100 ceiling, and the unproven cap
 claim discipline is unchanged: "bounded measured corroboration",
 never a grade. Full table: README.md, row 19 of the fix table.
 
+**Rename note (2026-12-04, later still): DL_WEIGHT is now
+BODY_MODEL_WEIGHT.** Layer 3's live model is the TF-IDF +
+logistic-regression Response Body Model — classical ML, not deep
+learning — so on Zohaib's order the layer is named **Layer 3 —
+Response Body Model (ML)** in every current-state surface, and the
+detector class is `ResponseBodyModelDetector`. The dated blocks above
+keep the name the weights carried when they were measured. Full
+record: README.md, row 20 of the fix table.
+
 ### Retraining plan (2026-11-27)
 
 Do NOT retrain on the 429 pairs — not credible. Retraining needs the

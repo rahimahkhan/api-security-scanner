@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Choose ML_WEIGHT / DL_WEIGHT for RiskScorer by measurement (2026-12-04).
+"""Choose ML_WEIGHT / BODY_MODEL_WEIGHT for RiskScorer by measurement (2026-12-04).
 
 Usage:
     python3 evaluation/measure_score_weights.py <labeled.jsonl> [...]
@@ -7,7 +7,7 @@ Usage:
 Zohaib's order (2026-12-04): every layer is used in scoring — both
 weights must be POSITIVE. This script decides HOW MUCH each layer
 contributes, never whether: it grid-searches positive (ML_WEIGHT,
-DL_WEIGHT) pairs and scores each candidate combined score on the
+BODY_MODEL_WEIGHT) pairs and scores each candidate combined score on the
 labeled pairs under two protocols:
 
 - Standard rescore (pooled): PR-AUC of the combined score over all
@@ -26,7 +26,7 @@ exactly, including the 2026-12-04 integration rules:
 
     raw = min(sig_points, 40)
         + ML_WEIGHT * (ml_points + supervised_points)
-        + DL_WEIGHT * lstm_points
+        + BODY_MODEL_WEIGHT * lstm_points
         + 30 if proof verified
     total = min(100, raw);  unproven findings are capped below the
     Critical band (min(total, UNPROVEN cap));  a pair whose signature
@@ -34,7 +34,7 @@ exactly, including the 2026-12-04 integration rules:
 
 Component points are RECOMPUTED with the shipped detectors
 (MLAnomalyDetector.predict on the logged feature vector,
-DeepLearningDetector.analyze on the logged probe response body), so
+ResponseBodyModelDetector.analyze on the logged probe response body), so
 the measurement describes the models actually deployed — not the
 scores logged at scan time. The signature column is the logged raw
 signature points, matching the established rescore (its PR-AUC
@@ -44,7 +44,7 @@ logged field); the established rescore shares this limitation.
 
 Selection rule (fixed before the results were seen): maximise the
 grouped (LOGO) PR-AUC; break ties by the effective-only pooled
-PR-AUC, then by the SMALLER total AI budget (ML_WEIGHT + DL_WEIGHT).
+PR-AUC, then by the SMALLER total AI budget (ML_WEIGHT + BODY_MODEL_WEIGHT).
 Metrics are compared at the precision this project reports (3
 decimals): on the 2026-12-04 run, 84 positive candidates tie at
 LOGO 0.780 / eff 0.985 — the plateau is flat, so the smallest budget
@@ -78,7 +78,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from measure_models import average_precision  # noqa: E402
 from detection.ml_model import MLAnomalyDetector  # noqa: E402
-from detection.deep_learning import DeepLearningDetector  # noqa: E402
+from detection.deep_learning import ResponseBodyModelDetector  # noqa: E402
 
 UNPROVEN_CAP = 69.99
 PROOF_BONUS = 30.0
@@ -96,7 +96,7 @@ def load(paths):
     return records
 
 
-def components(records, ml_detector, dl_detector):
+def components(records, ml_detector, body_detector):
     """Per-pair (base_sig, ml_points, supervised_points, lstm_points,
     has_proof) with the AI components recomputed by the shipped models."""
     out = []
@@ -108,13 +108,13 @@ def components(records, ml_detector, dl_detector):
         vec = t.get("feature_vector")
         feature_dict = {"feature_vector": vec} if vec else dict(t)
         ml = ml_detector.predict(feature_dict)
-        dl = dl_detector.analyze((r.get("probe") or {}).get("response_body") or "")
+        body = body_detector.analyze((r.get("probe") or {}).get("response_body") or "")
         out.append({
             "base": min(raw_sig, 40.0) if (raw_sig > 0 or proof) else 0.0,
             "triggered": raw_sig > 0 or proof,
             "ml": float(ml.get("points") or 0.0),
             "sup": float(ml.get("supervised_points") or 0.0),
-            "lstm": float(dl.get("lstm_points") or 0.0),
+            "body": float(body.get("lstm_points") or 0.0),
             "proof": proof,
             "label": int(r.get("label") or 0),
             "effective": bool(r.get("probe_effective")),
@@ -125,10 +125,10 @@ def components(records, ml_detector, dl_detector):
     return out
 
 
-def total(c, w_ml, w_dl):
+def total(c, w_ml, w_body):
     if not c["triggered"]:
         return 0.0
-    t = (c["base"] + w_ml * (c["ml"] + c["sup"]) + w_dl * c["lstm"]
+    t = (c["base"] + w_ml * (c["ml"] + c["sup"]) + w_body * c["body"]
          + (PROOF_BONUS if c["proof"] else 0.0))
     t = min(100.0, t)
     if not c["proof"]:
@@ -149,23 +149,23 @@ def evaluate(comp):
     susp = [c for c in comp if c["suspected"]]
     results = []
     for w_ml in [0.0] + GRID:
-        for w_dl in [0.0] + GRID:
-            if (w_ml == 0.0) != (w_dl == 0.0):
+        for w_body in [0.0] + GRID:
+            if (w_ml == 0.0) != (w_body == 0.0):
                 continue  # both zero (baseline) or both positive (order)
-            s_all = [total(c, w_ml, w_dl) for c in comp]
-            s_eff = [total(c, w_ml, w_dl) for c in eff]
+            s_all = [total(c, w_ml, w_body) for c in comp]
+            s_eff = [total(c, w_ml, w_body) for c in eff]
             per_group = []
             for g in groups:
                 rows = [c for c in comp if c["group"] == g]
                 if sum(r["label"] for r in rows) >= 1:
-                    per_group.append(ap(rows, [total(c, w_ml, w_dl) for c in rows]))
+                    per_group.append(ap(rows, [total(c, w_ml, w_body) for c in rows]))
             logo = sum(per_group) / len(per_group) if per_group else 0.0
             results.append({
-                "w_ml": w_ml, "w_dl": w_dl,
+                "w_ml": w_ml, "w_body": w_body,
                 "pooled": ap(comp, s_all),
                 "eff": ap(eff, s_eff),
                 "logo": logo,
-                "susp": ap(susp, [total(c, w_ml, w_dl) for c in susp]) if sum(r["label"] for r in susp) else 0.0,
+                "susp": ap(susp, [total(c, w_ml, w_body) for c in susp]) if sum(r["label"] for r in susp) else 0.0,
             })
     return results
 
@@ -176,8 +176,8 @@ def main():
     args = ap_arg.parse_args()
     records = load(args.labeled)
     ml_detector = MLAnomalyDetector()
-    dl_detector = DeepLearningDetector()
-    comp = components(records, ml_detector, dl_detector)
+    body_detector = ResponseBodyModelDetector()
+    comp = components(records, ml_detector, body_detector)
     n_pos = sum(c["label"] for c in comp)
     n_eff = sum(1 for c in comp if c["label"] and c["effective"])
     print(f"n={len(comp)}  positives={n_pos}  effective positives={n_eff}  "
@@ -190,15 +190,15 @@ def main():
     ranked = sorted(
         (r for r in results if r["w_ml"] > 0),
         key=lambda r: (-round(r["logo"], 3), -round(r["eff"], 3),
-                       r["w_ml"] + r["w_dl"], -r["susp"]))
-    print(f"\n{'ML_W':>5s} {'DL_W':>5s} {'pooled':>7s} {'eff':>7s} "
+                       r["w_ml"] + r["w_body"], -r["susp"]))
+    print(f"\n{'ML_W':>5s} {'BODY_W':>6s} {'pooled':>7s} {'eff':>7s} "
           f"{'LOGO':>7s} {'susp':>7s}")
     for r in ranked[:20]:
-        print(f"{r['w_ml']:5.2f} {r['w_dl']:5.2f} {r['pooled']:7.3f} "
+        print(f"{r['w_ml']:5.2f} {r['w_body']:5.2f} {r['pooled']:7.3f} "
               f"{r['eff']:7.3f} {r['logo']:7.3f} {r['susp']:7.3f}")
     best = ranked[0]
     print(f"\nCHOSEN by the fixed rule (max LOGO, then eff, then smaller "
-          f"budget): ML_WEIGHT={best['w_ml']}, DL_WEIGHT={best['w_dl']} "
+          f"budget): ML_WEIGHT={best['w_ml']}, BODY_MODEL_WEIGHT={best['w_body']} "
           f"(pooled {best['pooled']:.3f}, eff {best['eff']:.3f}, "
           f"LOGO {best['logo']:.3f}, within-Suspected {best['susp']:.3f})")
     return 0

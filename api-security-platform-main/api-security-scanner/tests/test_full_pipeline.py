@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.response_parser import ResponseParser
 from detection.signature import SignatureDetector
 from detection.ml_model import MLAnomalyDetector
-from detection.deep_learning import DeepLearningDetector
+from detection.deep_learning import ResponseBodyModelDetector
 from detection.risk_scorer import RiskScorer
 
 KNOWN_ATTACK_SAMPLES = [
@@ -29,7 +29,7 @@ def test_full_pipeline_vampi_evaluation():
     response_parser = ResponseParser()
     signature_detector = SignatureDetector()
     ml_detector = MLAnomalyDetector()
-    dl_detector = DeepLearningDetector()
+    dl_detector = ResponseBodyModelDetector()
     risk_scorer = RiskScorer()
 
     detected_attacks = 0

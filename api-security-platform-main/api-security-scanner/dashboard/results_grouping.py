@@ -76,7 +76,7 @@ def severity_key(severity):
 #   score either; this cap remains as the backstop for legacy stored
 #   scores. The two rules agree — checked in the 2026-12-04 scoring
 #   integration round, and RE-CHECKED in the round-2 weight round the
-#   same day: at ML_WEIGHT 0.60 / DL_WEIGHT 1.00 an unproven finding's
+#   same day: at ML_WEIGHT 0.60 / BODY_MODEL_WEIGHT 1.00 an unproven finding's
 #   raw score can reach 76, so the scorer's 69.99 cap is now
 #   load-bearing — a no-Confirmed session's top score still cannot
 #   reach the >= 70 CRITICAL band, and this grouping rule still
@@ -451,7 +451,7 @@ def group_findings(findings):
         g["attack_count"] = len(g["vulns"])
         g["finding_count"] = sum(v["evidence_count"] for v in g["vulns"])
         g["fix_first"] = _fix_first_line(g)
-        # Advisory tiebreak (merge pass, measured): ML/DL points now
+        # Advisory tiebreak (merge pass, measured): the ML layers' points now
         # carry a measured weight in risk scores (2026-12-04),
         # but among groups tied on score+risk — the common case for
         # Suspected findings, which all sit at the same pattern points

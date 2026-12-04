@@ -18,7 +18,7 @@ from core.request_engine import RequestEngine, dataset_bound_param
 from core.response_parser import ResponseParser
 from detection.signature import SignatureDetector
 from detection.ml_model import MLAnomalyDetector
-from detection.deep_learning import DeepLearningDetector
+from detection.deep_learning import ResponseBodyModelDetector
 from detection.risk_scorer import RiskScorer
 from database.db import init_db, save_scan_session, save_endpoint, save_finding, complete_scan_session, fail_scan_session, update_scan_progress, get_session, get_session_findings, get_session_for_user, set_session_total_endpoints, begin_live_scan
 from database.models import parse_skipped_endpoints
@@ -734,7 +734,7 @@ def _cap_body(body):
 def log_dataset_pair(session_id, target_url, test_item, test_method, test_url,
                      payload_str, baseline_telemetry, req_data, features,
                      sig_res, risk_summary, parameter="", ml_res=None,
-                     dl_res=None):
+                     body_res=None):
     """Append one raw (baseline, probe) pair to the dataset log.
 
     Called for EVERY dispatched probe, not just findings — clean pairs are
@@ -797,8 +797,8 @@ def log_dataset_pair(session_id, target_url, test_item, test_method, test_url,
                 "signature_points": sig_res.get("points"),
                 "ml_anomaly_score": (ml_res or {}).get("anomaly_score"),
                 "ml_points": (ml_res or {}).get("points"),
-                "lstm_probability": (dl_res or {}).get("lstm_probability"),
-                "lstm_points": (dl_res or {}).get("lstm_points"),
+                "lstm_probability": (body_res or {}).get("lstm_probability"),
+                "lstm_points": (body_res or {}).get("lstm_points"),
                 "total_score": risk_summary.get("total_score"),
             },
             "baseline": {
@@ -938,7 +938,7 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
 # Detector lifecycle (Render-crash fix, 2026-12-03).
 #
 # The Layer 2/3 model files used to be loaded from disk on EVERY scan
-# (MLAnomalyDetector() + DeepLearningDetector() per run_pipeline call).
+# (MLAnomalyDetector() + ResponseBodyModelDetector() per run_pipeline call).
 # Measured locally: app boot peaks at ~53 MB RSS, but constructing the
 # detectors peaks at ~494 MB — on the 512 MB free-tier instance, one
 # scan's model copies left ~18 MB of headroom, and overlapping scans
@@ -948,7 +948,7 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
 # MemoryError under memory pressure — the scan continues on Layer 1
 # alone with the layer marked unavailable (Layers 2/3 contribute a
 # bounded corroboration share of at most 36 points since the
-# 2026-12-04 round-2 re-measurement (ML_WEIGHT 0.60 / DL_WEIGHT 1.00),
+# 2026-12-04 round-2 re-measurement (ML_WEIGHT 0.60 / BODY_MODEL_WEIGHT 1.00),
 # so a failed model costs a finding at most that much score; grades are
 # unaffected, exactly as when a model file is missing).
 # ---------------------------------------------------------------------------
@@ -969,8 +969,8 @@ class _UnavailableMLDetector:
         }
 
 
-class _UnavailableDLDetector:
-    """Layer 3 stub used when the DL model cannot be loaded."""
+class _UnavailableBodyModelDetector:
+    """Layer 3 stub used when the Response Body Model cannot be loaded."""
 
     def analyze(self, response_body, feature_dict=None):
         return {
@@ -986,15 +986,15 @@ _detector_classes = None
 
 
 def _get_detectors():
-    """Process-wide (signature, ml, dl, risk_scorer) singletons.
+    """Process-wide (signature, ml, body, risk_scorer) singletons.
 
     Rebuilt only if the detector classes themselves are replaced
     (tests monkeypatching main.MLAnomalyDetector get a fresh build).
-    ML/DL construction failures degrade to the unavailable stubs
+    ML construction failures (Layers 2–3) degrade to the unavailable stubs
     instead of crashing the scan worker.
     """
     global _detectors, _detector_classes
-    classes = (MLAnomalyDetector, DeepLearningDetector)
+    classes = (MLAnomalyDetector, ResponseBodyModelDetector)
     if _detectors is not None and _detector_classes == classes:
         return _detectors
     with _detector_lock:
@@ -1008,13 +1008,13 @@ def _get_detectors():
                 "Layer 1 alone with Layer 2 marked unavailable.", exc)
             ml_detector = _UnavailableMLDetector()
         try:
-            dl_detector = DeepLearningDetector()
+            body_detector = ResponseBodyModelDetector()
         except Exception as exc:  # includes MemoryError under pressure
             logger.error(
                 "Layer 3 model failed to load (%s); scans continue on "
                 "Layer 1 alone with Layer 3 marked unavailable.", exc)
-            dl_detector = _UnavailableDLDetector()
-        _detectors = (SignatureDetector(), ml_detector, dl_detector,
+            body_detector = _UnavailableBodyModelDetector()
+        _detectors = (SignatureDetector(), ml_detector, body_detector,
                       RiskScorer())
         _detector_classes = classes
         return _detectors
@@ -1107,7 +1107,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
     else:
         request_engine = RequestEngine()
     response_parser = ResponseParser()
-    signature_detector, ml_detector, dl_detector, risk_scorer = _get_detectors()
+    signature_detector, ml_detector, body_detector, risk_scorer = _get_detectors()
 
     # Save Session (or reuse the pre-created one for background web scans)
     if session_id is not None:
@@ -1220,11 +1220,11 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                 features = response_parser.extract_features(req_data)
                 sig_res = signature_detector.analyze(req_data, baseline_telemetry={})
                 ml_res = ml_detector.predict(features)
-                dl_res = dl_detector.analyze(req_data.get("response_body", ""), features)
+                body_res = body_detector.analyze(req_data.get("response_body", ""), features)
                 risk_summary = risk_scorer.calculate_risk(
                     signature_result=sig_res,
                     ml_result=ml_res,
-                    dl_result=dl_res,
+                    body_result=body_res,
                     endpoint_url=url,
                     http_method=method,
                     payload_had_effect=True,
@@ -1246,7 +1246,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         signature_triggered=sig_res.get("pattern_matched", "") or "",
                         proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                         ml_score=ml_res.get("points", 0.0),
-                        lstm_score=dl_res.get("lstm_points", 0.0),
+                        lstm_score=body_res.get("lstm_points", 0.0),
                         signature_score=(risk_summary.get("points_breakdown") or {}).get("signature_points", 0.0),
                         recommendation=risk_summary.get("recommendation", ""),
                         request_payload=json.dumps(json_payload) if json_payload is not None else "",
@@ -1254,7 +1254,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         response_size=req_data.get("response_size", 0),
                         response_time=req_data.get("response_time", 0.0)
                     )
-                print(f"  [{test_type}] -> Layer 1: {sig_res['points']} pts | ML: {ml_res['points']} pts | DL: {dl_res['total_layer3_points']} pts | SCORE: {score} [{risk_summary['severity']}]")
+                print(f"  [{test_type}] -> Layer 1: {sig_res['points']} pts | ML: {ml_res['points']} pts | L3 body model: {body_res['total_layer3_points']} pts | SCORE: {score} [{risk_summary['severity']}]")
                 return sig_res
 
             # --- Direct, one-shot proof probes: refresh tokens immediately before use. ---
@@ -1644,14 +1644,14 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     # Layer 2 - ML Anomaly Detection (Isolation Forest)
                     ml_res = ml_detector.predict(features)
 
-                    # Layer 3 - Response-body text model (light TF-IDF + LR)
-                    dl_res = dl_detector.analyze(response_body, features)
+                    # Layer 3 - Response Body Model (light TF-IDF + LR)
+                    body_res = body_detector.analyze(response_body, features)
 
                     # Risk Scoring Calculation
                     risk_summary = risk_scorer.calculate_risk(
                         signature_result=sig_res,
                         ml_result=ml_res,
-                        dl_result=dl_res,
+                        body_result=body_res,
                         endpoint_url=test_url,
                         http_method=test_method,
                         payload_had_effect=req_data.get("payload_had_effect", True),
@@ -1677,7 +1677,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         session_obj.id, target_url, test_item, test_method,
                         test_url, payload_str, baseline_telemetry, req_data,
                         features, sig_res, risk_summary,
-                        parameter=_bound_param, ml_res=ml_res, dl_res=dl_res)
+                        parameter=_bound_param, ml_res=ml_res, body_res=body_res)
 
                     # Print Console Breakdown
                     # Show the detector's saved category, not the probe's
@@ -1688,7 +1688,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     _log_category = sig_res.get("attack_type")
                     if not _log_category or _log_category == "None":
                         _log_category = test_item["type"]
-                    print(f"  [{_log_category}] -> Layer 1: {sig_res['points']} pts | ML: {ml_res['points']} pts | DL: {dl_res['total_layer3_points']} pts | SCORE: {score} [{severity}]")
+                    print(f"  [{_log_category}] -> Layer 1: {sig_res['points']} pts | ML: {ml_res['points']} pts | L3 body model: {body_res['total_layer3_points']} pts | SCORE: {score} [{severity}]")
 
                     # Persist Result to SQLite Database
                     with _DB_WRITE_LOCK:
@@ -1715,7 +1715,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                                 signature_triggered=sig_res.get("pattern_matched", "") or "",
                                 proof_detail=json.dumps(risk_summary["proof_detail"]) if risk_summary.get("proof_detail") else None,
                                 ml_score=ml_res.get("points", 0.0),
-                                lstm_score=dl_res.get("lstm_points", 0.0),
+                                lstm_score=body_res.get("lstm_points", 0.0),
                                 signature_score=(risk_summary.get("points_breakdown") or {}).get("signature_points", 0.0),
                                 recommendation=risk_summary.get("recommendation", ""),
                                 request_payload=payload_str,
@@ -1896,7 +1896,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
 
 def main():
     parser = argparse.ArgumentParser(
-        description="API Security & Anomaly Detection Platform (signature-based detection; ML/DL layers add a bounded measured corroboration share to the score)"
+        description="API Security & Anomaly Detection Platform (signature-based detection; the ML layers — Layer 2 and the Layer 3 Response Body Model — add a bounded measured corroboration share to the score)"
     )
     parser.add_argument(
         "--url",

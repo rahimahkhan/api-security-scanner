@@ -11,7 +11,7 @@ Artifacts written to the models directory:
       training decision_function values; anchors the anomaly-score sigmoid
       at the model's own contamination quantile (see detection/ml_model.py)
   tabular_ranker.pkl      — calibrated LogisticRegression, benign=0 / anomalous=1
-  response_body_model.pkl — Layer-3 response-body text model (char n-gram
+  response_body_model.pkl — Layer 3 Response Body Model (char n-gram
       TF-IDF + logistic regression) trained on real captured response
       bodies (see train_response_body_model.py)
 
