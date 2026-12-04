@@ -1,0 +1,65 @@
+# DVGA (Damn Vulnerable GraphQL Application) ground truth —
+# machine-readable, with provenance. Written from the application's
+# own source (core/views.py) and verified live against a local
+# instance on 2026-12-04 BEFORE the round-2 scan session was labeled.
+# The scanner is scored against this file, never against a list edited
+# to match its output.
+# Fields: template, parameter, category, modes (the app modes in which
+# the weakness exists), how_verified, date, added_after_scan.
+items:
+  - id: GT-D1
+    template: /graphql
+    parameter: filter
+    category: SQL_Injection
+    modes: [vulnerable]
+    how_verified: "core/views.py resolve_pastes() builds the filter with
+      text(\"title = '%s' or content = '%s'\" % (filter, filter)) —
+      string-formatted SQL. Live check: pastes(filter: \"' OR '1'='1\")
+      returned every paste while a non-matching filter returned none."
+    date: 2026-12-04
+    added_after_scan: false
+  - id: GT-D2
+    template: /graphql
+    parameter: cmd
+    category: Command_Injection
+    modes: [vulnerable]
+    how_verified: "core/views.py resolve_system_diagnostics() passes cmd
+      to helpers.run_cmd() = os.popen(cmd) once the documented weak admin
+      password authenticates (setup.py seeds admin with the password
+      'changeme'). Live check: cmd 'id' returned the uid output."
+    date: 2026-12-04
+    added_after_scan: false
+  - id: GT-D3
+    template: /graphql
+    parameter: arg
+    category: Command_Injection
+    modes: [vulnerable]
+    how_verified: "core/views.py resolve_system_debug() runs
+      run_cmd('ps {}'.format(arg)) — shell concatenation. Live check:
+      arg '; id' returned the uid output in BOTH easy and hardened mode
+      (hardened mode does not sanitize this resolver; verified
+      2026-12-04 — the endpoint is therefore NOT a safe twin)."
+    date: 2026-12-04
+    added_after_scan: false
+  - id: GT-D4
+    template: /graphql
+    parameter: query
+    category: GraphQL_Introspection
+    modes: [vulnerable]
+    how_verified: "Introspection is enabled by design in easy mode
+      (live check: {__schema{queryType{name}}} answered) and disabled
+      in hardened mode (servermode.hardened=1), which is the app's
+      documented safe configuration for this weakness."
+    date: 2026-12-04
+    added_after_scan: false
+# Documented SAFE design (no matchable item — probes against these are
+# negatives by construction):
+#   * search(keyword:) — core/views.py resolve_search() uses ORM
+#     .like() with bound parameters; SQLi payloads are inert there.
+#   * The HTML UI pages (/, /my_pastes, /public_pastes, /create_paste,
+#     /import_paste, /upload_paste) take no query/keyword input into
+#     SQL or shell contexts; generic injection probes against them are
+#     negatives.
+# Known coverage note: the scanner's DVGA session mostly probed the UI
+# pages; the GraphQL argument-level weaknesses (GT-D1..D3) are covered
+# by the round-2 driver pairs collected against the same instance.

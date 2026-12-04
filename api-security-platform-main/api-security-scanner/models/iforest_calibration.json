@@ -1,6 +1,6 @@
 {
-  "decision_q05": 0.0,
-  "decision_std": 0.07406381931662775,
-  "decision_mean": 0.14408770644585714,
+  "decision_q05": -2.1521413123837263e-17,
+  "decision_std": 0.07111526694602442,
+  "decision_mean": 0.13709627904976657,
   "schema": "response-diff-14-v1"
 }

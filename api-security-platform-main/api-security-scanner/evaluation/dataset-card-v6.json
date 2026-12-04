@@ -1,0 +1,1290 @@
+{
+  "version": "v6",
+  "generated_by": "evaluation/dataset_card.py",
+  "sessions_file": "evaluation/dataset-sessions.yaml",
+  "totals": {
+    "pairs": 4029,
+    "positive": 1475,
+    "positive_effective": 1101,
+    "negative": 2554,
+    "near_miss_negatives": 0,
+    "by_category": {
+      "Authentication_Bypass": {
+        "positive": 30,
+        "negative": 0
+      },
+      "Baseline_Inspection": {
+        "positive": 0,
+        "negative": 117
+      },
+      "Broken_Authentication": {
+        "positive": 1,
+        "negative": 10
+      },
+      "Broken_Authentication_JWT": {
+        "positive": 1,
+        "negative": 10
+      },
+      "CORS_Misconfiguration": {
+        "positive": 1,
+        "negative": 116
+      },
+      "Command_Injection": {
+        "positive": 187,
+        "negative": 429
+      },
+      "GraphQL_Introspection": {
+        "positive": 4,
+        "negative": 6
+      },
+      "Local_File_Inclusion": {
+        "positive": 1,
+        "negative": 93
+      },
+      "Open_Redirect": {
+        "positive": 2,
+        "negative": 3
+      },
+      "Path_Traversal": {
+        "positive": 120,
+        "negative": 160
+      },
+      "SQL_Injection": {
+        "positive": 812,
+        "negative": 1177
+      },
+      "SQL_Injection_Credential": {
+        "positive": 2,
+        "negative": 7
+      },
+      "XPath_Injection": {
+        "positive": 8,
+        "negative": 20
+      },
+      "XSS": {
+        "positive": 305,
+        "negative": 405
+      },
+      "XXE": {
+        "positive": 1,
+        "negative": 1
+      }
+    }
+  },
+  "by_app": {
+    "bwapp": {
+      "pairs": 616,
+      "positive": 298
+    },
+    "coverage_target": {
+      "pairs": 112,
+      "positive": 6
+    },
+    "dvga": {
+      "pairs": 215,
+      "positive": 33
+    },
+    "dvwa-local": {
+      "pairs": 1580,
+      "positive": 704
+    },
+    "dvws": {
+      "pairs": 40,
+      "positive": 16
+    },
+    "fastapi": {
+      "pairs": 0,
+      "positive": 0
+    },
+    "firing-range": {
+      "pairs": 248,
+      "positive": 148
+    },
+    "lab_target": {
+      "pairs": 108,
+      "positive": 9
+    },
+    "laravel": {
+      "pairs": 0,
+      "positive": 0
+    },
+    "mutillidae": {
+      "pairs": 298,
+      "positive": 140
+    },
+    "nestjs": {
+      "pairs": 0,
+      "positive": 0
+    },
+    "php": {
+      "pairs": 0,
+      "positive": 0
+    },
+    "rails": {
+      "pairs": 0,
+      "positive": 0
+    },
+    "testfire": {
+      "pairs": 576,
+      "positive": 7
+    },
+    "vuln_target": {
+      "pairs": 56,
+      "positive": 6
+    },
+    "webgoat": {
+      "pairs": 180,
+      "positive": 108
+    }
+  },
+  "by_tier": {
+    "development": {
+      "pairs": 276,
+      "positive": 21
+    },
+    "validation": {
+      "pairs": 3753,
+      "positive": 1454
+    }
+  },
+  "combined_sha256": "cb2a546533318c355d7edc72ed03b7e342df75e18825b35c00b375e191200900",
+  "corpus": {
+    "audit_2026_12_04": {
+      "response_diff_v1_csv": {
+        "rows_checked": 686,
+        "malformed_cells": 0,
+        "out_of_range_cells": 0,
+        "exact_duplicate_vectors": 0,
+        "label_conflicts": 0,
+        "label_errors_confirmed": 0,
+        "findings": [
+          "Labels verified BY CONSTRUCTION against the documented builder recipe: every label=1 row matches an anomaly-template signature (42 live base pairs x 6 variants = 252); every label=0 row has zero error keywords and zero unsafe reflections; the 56 benign-attack-payload rows are consistent hard negatives (32 safe reflections, 0 unsafe, 0 error keywords).",
+          "Derivation/leakage: the 630 recipe rows derive from ~42 live base pairs (378 benign = 42 live + 336 jitter variants; 252 anomalous = 42 x 6 template variants); 159 rows sit in near-duplicate clusters at 0.1 rounding. Effective independent samples ~98. The CSV records no group structure, so honest holdout on this corpus alone is impossible \u2014 evaluation uses the labeled JSONL sessions (leave-one-group-out).",
+          "Provenance gaps: the raw telemetry behind the 686 rows was not retained (features cannot be recomputed for CSV rows); the 56 benign-attack-payload rows are produced by no builder in the repo.",
+          "Diversity: base traffic came from 3 public echo services only; encoded_method is constant (all GET). The 31 status-changed-but-identical-body rows are recipe-explained (26 empty-500 template, 5 jitter status flips), not errors."
+        ],
+        "verdict": "Trustworthy labels, shallow corpus: 0 confirmed label errors, but recipe-derived and narrow. Safe to train on; not sufficient alone \u2014 hence the growth below."
+      },
+      "response_bodies_v1_csv": {
+        "rows_checked": 142,
+        "label_errors_confirmed": 0,
+        "both_label_body_collisions": 0,
+        "aug_label_mismatches": 0,
+        "findings": [
+          "Every label=1 body verified by content (SQL error text, unescaped reflection, sensitive dump, command output, /etc/passwd, PII record); the 4 heuristic suspects were reviewed by hand and are correct (admin token dump, uid= command output, /etc/passwd, SSN record). Every label=0 body is free of SQL-error text and unescaped reflections.",
+          "142 rows = 61 base captures + 81 declared +aug variants; only 21 positives (17 base). The 12 lab:* rows have no reproducing builder in the repo (provenance gap)."
+        ],
+        "verdict": "Labels trustworthy; corpus far too small on the positive side (21) \u2014 hence the growth below."
+      },
+      "feature_pipeline": {
+        "check": "Canonical extractor recomputation on all 852 labeled session pairs (129-132): 14 of 15 features reproduce exactly on every pair; unsafe_reflection differs on 2 pairs, both explained by Content-Type headers the logs do not retain (live extraction saw text/html; offline recomputation only had the body sniff). The extractor is faithful; the logs are the lossy side."
+      }
+    },
+    "growth_2026_12_04": {
+      "label_rule": "A pair becomes a positive only when the ground-truth join (or a sanctioned target's documented design) labels it AND label_dataset.probe_effective fires on its response; not-effective positives are excluded, never relabeled. Body positives must additionally show visible exploit evidence in the body (the v1 builder's doctrine); per-(endpoint, label) cap 40 on new body rows.",
+      "response_diff": {
+        "before": {
+          "rows": 686,
+          "benign": 434,
+          "anomalous": 252
+        },
+        "after": {
+          "rows": 4098,
+          "benign": 2551,
+          "anomalous": 1547
+        },
+        "added_by_source": {
+          "labeled_sessions_129_132": {
+            "rows": 843,
+            "positive": 19,
+            "note": "real scanner telemetry vs ground truth (vuln/lab/coverage targets + testfire)"
+          },
+          "lab_probe_driver": {
+            "rows": 1074,
+            "positive": 545,
+            "note": "payload libraries (project payloads/, PayloadsAllTheThings, SecLists, CSIC-extracted values) driven against the 3 local lab targets and their safe twins"
+          },
+          "dvwa_pentest_ground": {
+            "rows": 235,
+            "positive": 227,
+            "note": "DVWA at pentest-ground.com:4280, security=low, direct module captures; CSRF module not touched (changes the shared demo password)"
+          },
+          "recipe_extension": {
+            "rows": 1260,
+            "positive": 504,
+            "note": "same builder recipe as v1, 84 new live base pairs (httpbin wider surface + jsonplaceholder)"
+          }
+        },
+        "dropped": {
+          "exact_duplicates": 25,
+          "label_conflicts": 2
+        }
+      },
+      "response_bodies": {
+        "before": {
+          "rows": 142,
+          "benign": 121,
+          "anomalous": 21
+        },
+        "after": {
+          "rows": 563,
+          "benign": 301,
+          "anomalous": 262
+        },
+        "added_by_source": {
+          "labeled_sessions_129_132": {
+            "rows": 64,
+            "positive": 6
+          },
+          "lab_probe_driver": {
+            "rows": 218,
+            "positive": 122
+          },
+          "dvwa_pentest_ground": {
+            "rows": 108,
+            "positive": 98
+          },
+          "firing_range_and_benign_web": {
+            "rows": 31,
+            "positive": 15
+          }
+        },
+        "dropped": {
+          "duplicates": 100,
+          "no_visible_evidence_positives": 285,
+          "per_endpoint_cap": 213
+        }
+      }
+    },
+    "growth_2026_12_04_r2": {
+      "label_rule": "Same doctrine as round 1. Driver-collected pairs are labeled by the target's documented design / ground truth (never by the scanner alone); a positive enters the diff corpus only when probe_effective fires on its response; body positives must additionally show visible exploit evidence (round-1 vocabulary plus two documented dialect additions: the WebGoat user_data dump header and HSQLDB error text disclosing the raw query, and DVWS's XPath success banner). Scanner-vs-truth disagreements were logged separately (549 entries: 521 effective-probe-without-detector-proof, 28 detector-proof-on-a-design-safe-endpoint) as accuracy-loop data and never trained on. One labeling correction was made from that log: DVGA's hardened mode does NOT sanitize systemDebug/systemDiagnostics (verified live: arg '; id' still returns uid= output), so those endpoints were removed from the safe set before training.",
+      "response_diff": {
+        "before": {
+          "rows": 4098,
+          "benign": 2551,
+          "anomalous": 1547
+        },
+        "after": {
+          "rows": 5667,
+          "benign": 3435,
+          "anomalous": 2232
+        },
+        "added_by_source": {
+          "webgoat": {
+            "rows": 174,
+            "positive": 102,
+            "note": "OWASP WebGoat 2023.8 (local): SQLi assignments 5a/5b/8/10 + advanced 6a, canary-verified before labeling; prepared-statement mitigation lesson as safe twin. Challenge-login, XSS and XXE plans failed their canaries and were excluded, not labeled on faith."
+          },
+          "dvwa_local": {
+            "rows": 679,
+            "positive": 243,
+            "note": "Local DVWA instance: security=low vulnerable plans (sqli, blind, xss_r, exec, fi, brute) and the SAME endpoints at security=impossible as the design safe twin (390 rows, 0 positive)."
+          },
+          "bwapp": {
+            "rows": 241,
+            "positive": 82,
+            "note": "bWAPP (local): sqli_1/sqli_2 search, xss_get, commandi at security_level=0; same pages at level=2 as safe twin (124 rows, 0 positive). Legacy mysql_* pages run through a local PHP 8 compatibility shim (transport only, app logic untouched)."
+          },
+          "mutillidae": {
+            "rows": 148,
+            "positive": 70,
+            "note": "OWASP Mutillidae II (local): user-info SQLi, dns-lookup command injection, login bypass at security level 0; same pages at level 5 as safe twin (64 rows, 0 positive, 0 disagreements)."
+          },
+          "dvga": {
+            "rows": 47,
+            "positive": 32,
+            "note": "DVGA (local GraphQL app): pastes-filter SQLi (string-formatted text() in core/views.py), systemDiagnostics/systemDebug command injection, introspection; parameterized search as a by-construction safe endpoint; hardened mode contributes introspection negatives only (see the labeling correction above)."
+          },
+          "dvws": {
+            "rows": 32,
+            "positive": 8,
+            "note": "DVWS (local; PyGoat substitute): REST SQLi in /vulnerabilities/sqli/api.php path key and XPath injection in /vulnerabilities/xpath/xpath.php, both verified in the app's source and live."
+          },
+          "firing_range": {
+            "rows": 248,
+            "positive": 148,
+            "note": "Google Firing Range: /reflected/parameter/* and /reflected/url/* cases (vulnerable by design) + /reflected/escapedparameter/* controls (safe by design); the deliberately ambiguous filtered* cases were not collected."
+          }
+        },
+        "dropped": {
+          "exact_duplicates": 4,
+          "label_conflicts": 0
+        }
+      },
+      "response_bodies": {
+        "before": {
+          "rows": 563,
+          "benign": 301,
+          "anomalous": 262
+        },
+        "after": {
+          "rows": 1115,
+          "benign": 559,
+          "anomalous": 556
+        },
+        "added_by_source": {
+          "webgoat": {
+            "rows": 112,
+            "positive": 74
+          },
+          "bwapp": {
+            "rows": 126,
+            "positive": 60
+          },
+          "firing_range": {
+            "rows": 218,
+            "positive": 103
+          },
+          "dvwa_local": {
+            "rows": 46,
+            "positive": 29
+          },
+          "dvga": {
+            "rows": 36,
+            "positive": 25
+          },
+          "mutillidae": {
+            "rows": 9,
+            "positive": 3
+          },
+          "dvws": {
+            "rows": 5,
+            "positive": 0
+          }
+        },
+        "dropped": {
+          "duplicates": 115,
+          "no_visible_evidence_positives": 123,
+          "per_endpoint_cap": 4
+        }
+      },
+      "sources_and_licenses_r2": [
+        "OWASP WebGoat 2023.8, OWASP Mutillidae II, bWAPP, DVWA (digininja), DVGA (Damn Vulnerable GraphQL Application), DVWS (Damn Vulnerable Web Services) \u2014 all run LOCALLY on this VM from their public source repos; labels from each app's documented design, verified in source and live before collection.",
+        "public-firing-range.appspot.com (Google Firing Range) \u2014 sanctioned public scanner testbed; labels from its published case taxonomy.",
+        "pentest-ground.com:4280 (DVWA): round-2 medium-tier extension attempted but BLOCKED \u2014 the public instance's database reset is broken on the host side (mysqli error dropping its own database), so login was impossible; no round-2 rows. (Round-1 low-tier rows stand.)",
+        "demo.testfire.net: round-2 re-scan produced only 9 unusable pairs (the crawl failed through this VM's egress) and was DISCARDED; session 132 remains the testfire session of record.",
+        "hackthissite.org: scanner session attempted; the crawl was still in page discovery (~7,000 endpoints) when its deadline ended it, so no pairs were logged. It has no ground truth here and would have been unlabeled disagreement data only.",
+        "testphp.vulnweb.com: retried once, still unreachable from this VM's egress \u2014 no data, as in round 1.",
+        "VAmPI: round-2 collection not completed; no VAmPI rows added (its ground truth file is unchanged).",
+        "OWASP Juice Shop and crAPI: NOT used \u2014 the project's held-out rule (main.py refuses dataset logging for them) stands."
+      ],
+      "sources_and_licenses": [
+        "Local lab targets (tools/vuln_target.py at repo root, tools/lab_target.py, tools/coverage_target.py) \u2014 this project's own apps, ground truth in evaluation/.",
+        "demo.testfire.net (Altoro Mutual, IBM/HCL's deliberately vulnerable demo bank) \u2014 sanctioned public test target; ground truth in evaluation/testfire-ground-truth.yaml (hand-verified 2026-12-03/04).",
+        "pentest-ground.com:4280 (DVWA) \u2014 public deliberately vulnerable lab, published default credentials; labels from the modules' documented design at security=low.",
+        "public-firing-range.appspot.com (Google Firing Range) \u2014 public scanner testbed; body captures only, labels from its page taxonomy (reflected = vulnerable by design; escapeHtml = safe twin).",
+        "CSIC 2010 HTTP dataset (Spanish National Research Council) via the HuggingFace mirror vyykaaa/csic2010-soc-clean: 61,792 labeled requests (36,000 normal / 25,792 anomalous). Used ONLY as a payload-value library for lab-target probes \u2014 it has no responses, so no response features were ever fabricated from it.",
+        "PayloadsAllTheThings (MIT) and SecLists (MIT) payload lists, plus the project's own payloads/ \u2014 probe inputs against lab/sanctioned targets only.",
+        "HttpParamsDataset (Kaggle): listed in the plan but NOT used \u2014 no copy was fetchable without Kaggle account credentials; CSIC anomalous values filled the same role.",
+        "CIC-IDS2017: not used for training rows (flow-level features cannot map faithfully onto the response-differential schema); kept as an external reference only.",
+        "OWASP Juice Shop: NOT used \u2014 the project's own held-out rule (main.py DATASET_HELD_OUT) refuses dataset logging for it; it stays an untouched evaluation app.",
+        "testphp.vulnweb.com: sanctioned (Acunetix test site) but unreachable from this VM's egress proxy (connection fails, same as the 2026-12-03 retest) \u2014 no data collected from it.",
+        "Benign web bodies: read-only GETs of wikipedia.org, python.org, developer.mozilla.org, news.ycombinator.com, iana.org, jsonplaceholder.typicode.com."
+      ]
+    }
+  },
+  "sessions": [
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 4,
+      "app": "fastapi",
+      "tier": "development",
+      "mode": "safe",
+      "scanner_commit": "707e164f",
+      "harness_commit": "6c2d6e5e",
+      "run_date": "2026-11-27",
+      "labeled_date": "2026-11-28",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-4-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 6,
+      "app": "php",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "8c2e96b4",
+      "harness_commit": "8157cae",
+      "run_date": "2026-11-27",
+      "labeled_date": "2026-11-28",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-6-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 7,
+      "app": "php",
+      "tier": "validation",
+      "mode": "safe",
+      "scanner_commit": "8c2e96b4",
+      "harness_commit": "8157cae",
+      "run_date": "2026-11-27",
+      "labeled_date": "2026-11-28",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-7-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 9,
+      "app": "nestjs",
+      "tier": "development",
+      "mode": "vulnerable",
+      "scanner_commit": "6c2d6e5e",
+      "harness_commit": "6c2d6e5e",
+      "run_date": "2026-11-28",
+      "labeled_date": "2026-11-29",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-9-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 10,
+      "app": "nestjs",
+      "tier": "development",
+      "mode": "safe",
+      "scanner_commit": "6c2d6e5e",
+      "harness_commit": "6c2d6e5e",
+      "run_date": "2026-11-29",
+      "labeled_date": "2026-11-29",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-10-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 15,
+      "app": "laravel",
+      "tier": "development",
+      "mode": "vulnerable",
+      "scanner_commit": "0597b78c",
+      "harness_commit": "0597b78c",
+      "run_date": "2026-11-29",
+      "labeled_date": "2026-11-29",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-15-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 16,
+      "app": "laravel",
+      "tier": "development",
+      "mode": "safe",
+      "scanner_commit": "0597b78c",
+      "harness_commit": "0597b78c",
+      "run_date": "2026-11-29",
+      "labeled_date": "2026-11-29",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-16-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 18,
+      "app": "fastapi",
+      "tier": "development",
+      "mode": "vulnerable",
+      "scanner_commit": "9217b3b",
+      "harness_commit": "9217b3b",
+      "run_date": "2026-11-29",
+      "labeled_date": "2026-11-29",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-18-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 20,
+      "app": "rails",
+      "tier": "development",
+      "mode": "vulnerable",
+      "scanner_commit": "b773fb1f",
+      "harness_commit": "b773fb1f",
+      "run_date": "2026-11-29",
+      "labeled_date": "2026-11-29",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-20-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 0,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 0,
+      "near_miss_negatives": 0,
+      "by_category": {},
+      "session_id": 21,
+      "app": "rails",
+      "tier": "development",
+      "mode": "safe",
+      "scanner_commit": "b773fb1f",
+      "harness_commit": "b773fb1f",
+      "run_date": "2026-11-29",
+      "labeled_date": "2026-11-29",
+      "file": "/home/codespace/dynast-dataset-logs/dataset-session-21-labeled.jsonl",
+      "file_sha256": null,
+      "file_present": false
+    },
+    {
+      "pairs": 576,
+      "positive": 7,
+      "positive_effective": 2,
+      "negative": 569,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Baseline_Inspection": {
+          "positive": 0,
+          "negative": 65
+        },
+        "Broken_Authentication": {
+          "positive": 0,
+          "negative": 3
+        },
+        "Broken_Authentication_JWT": {
+          "positive": 0,
+          "negative": 3
+        },
+        "CORS_Misconfiguration": {
+          "positive": 0,
+          "negative": 65
+        },
+        "Command_Injection": {
+          "positive": 0,
+          "negative": 122
+        },
+        "Local_File_Inclusion": {
+          "positive": 0,
+          "negative": 61
+        },
+        "Open_Redirect": {
+          "positive": 0,
+          "negative": 2
+        },
+        "SQL_Injection": {
+          "positive": 4,
+          "negative": 187
+        },
+        "SQL_Injection_Credential": {
+          "positive": 1,
+          "negative": 1
+        },
+        "XSS": {
+          "positive": 2,
+          "negative": 60
+        }
+      },
+      "session_id": 132,
+      "app": "testfire",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "unknown",
+      "harness_commit": "dd552e6f",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/ai-improve/data/labeled/testfire-labeled.jsonl",
+      "file_sha256": "0c7d5f224e81a9d3e1940982d3a86a8ceeb2bd30efc74c9442f70c8639da72fc",
+      "file_present": true
+    },
+    {
+      "pairs": 56,
+      "positive": 6,
+      "positive_effective": 6,
+      "negative": 50,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Baseline_Inspection": {
+          "positive": 0,
+          "negative": 6
+        },
+        "CORS_Misconfiguration": {
+          "positive": 0,
+          "negative": 6
+        },
+        "Command_Injection": {
+          "positive": 0,
+          "negative": 12
+        },
+        "Local_File_Inclusion": {
+          "positive": 0,
+          "negative": 5
+        },
+        "Open_Redirect": {
+          "positive": 1,
+          "negative": 0
+        },
+        "SQL_Injection": {
+          "positive": 3,
+          "negative": 16
+        },
+        "XSS": {
+          "positive": 2,
+          "negative": 5
+        }
+      },
+      "session_id": 133,
+      "app": "vuln_target",
+      "tier": "development",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/vuln_target-labeled.jsonl",
+      "file_sha256": "79d0602876f55dc538b64557a9cde0f657bfa6921463ac5bdfbc6d3269f618e5",
+      "file_present": true
+    },
+    {
+      "pairs": 108,
+      "positive": 9,
+      "positive_effective": 6,
+      "negative": 99,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Baseline_Inspection": {
+          "positive": 0,
+          "negative": 14
+        },
+        "Broken_Authentication": {
+          "positive": 0,
+          "negative": 4
+        },
+        "Broken_Authentication_JWT": {
+          "positive": 0,
+          "negative": 4
+        },
+        "CORS_Misconfiguration": {
+          "positive": 0,
+          "negative": 14
+        },
+        "Command_Injection": {
+          "positive": 2,
+          "negative": 15
+        },
+        "Local_File_Inclusion": {
+          "positive": 1,
+          "negative": 9
+        },
+        "SQL_Injection": {
+          "positive": 4,
+          "negative": 30
+        },
+        "SQL_Injection_Credential": {
+          "positive": 1,
+          "negative": 1
+        },
+        "XSS": {
+          "positive": 1,
+          "negative": 8
+        }
+      },
+      "session_id": 134,
+      "app": "lab_target",
+      "tier": "development",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/lab_target-labeled.jsonl",
+      "file_sha256": "37bb88f5167d9042b34412ed8bfcac3ca17ee3153162e1b673a2ddf92d197425",
+      "file_present": true
+    },
+    {
+      "pairs": 112,
+      "positive": 6,
+      "positive_effective": 5,
+      "negative": 106,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Baseline_Inspection": {
+          "positive": 0,
+          "negative": 17
+        },
+        "Broken_Authentication": {
+          "positive": 1,
+          "negative": 3
+        },
+        "Broken_Authentication_JWT": {
+          "positive": 1,
+          "negative": 3
+        },
+        "CORS_Misconfiguration": {
+          "positive": 1,
+          "negative": 16
+        },
+        "Command_Injection": {
+          "positive": 0,
+          "negative": 13
+        },
+        "GraphQL_Introspection": {
+          "positive": 1,
+          "negative": 1
+        },
+        "Local_File_Inclusion": {
+          "positive": 0,
+          "negative": 5
+        },
+        "Open_Redirect": {
+          "positive": 1,
+          "negative": 1
+        },
+        "SQL_Injection": {
+          "positive": 0,
+          "negative": 33
+        },
+        "SQL_Injection_Credential": {
+          "positive": 0,
+          "negative": 5
+        },
+        "XSS": {
+          "positive": 0,
+          "negative": 8
+        },
+        "XXE": {
+          "positive": 1,
+          "negative": 1
+        }
+      },
+      "session_id": 135,
+      "app": "coverage_target",
+      "tier": "development",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/coverage_target-labeled.jsonl",
+      "file_sha256": "2889b54d5142baed53bd320c1549b62874da07625ffa4ebe2e33c9959e8b1248",
+      "file_present": true
+    },
+    {
+      "pairs": 167,
+      "positive": 0,
+      "positive_effective": 0,
+      "negative": 167,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Baseline_Inspection": {
+          "positive": 0,
+          "negative": 15
+        },
+        "CORS_Misconfiguration": {
+          "positive": 0,
+          "negative": 15
+        },
+        "Command_Injection": {
+          "positive": 0,
+          "negative": 37
+        },
+        "GraphQL_Introspection": {
+          "positive": 0,
+          "negative": 2
+        },
+        "Local_File_Inclusion": {
+          "positive": 0,
+          "negative": 13
+        },
+        "SQL_Injection": {
+          "positive": 0,
+          "negative": 61
+        },
+        "XSS": {
+          "positive": 0,
+          "negative": 24
+        }
+      },
+      "session_id": 136,
+      "app": "dvga",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/dvga-labeled.jsonl",
+      "file_sha256": "1fa64a7cf23e43621df6e03e7d2c5f21216b3ca2bdd82f7f1897b25446ef7057",
+      "file_present": true
+    },
+    {
+      "pairs": 180,
+      "positive": 108,
+      "positive_effective": 102,
+      "negative": 72,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "SQL_Injection": {
+          "positive": 108,
+          "negative": 72
+        }
+      },
+      "session_id": 137,
+      "app": "webgoat",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/webgoat-driver.jsonl",
+      "file_sha256": "ef1a934fbeeb1f8bce2a5c3706f3e90db8dc831c3c3f3c75d798742c180d0847",
+      "file_present": true
+    },
+    {
+      "pairs": 790,
+      "positive": 352,
+      "positive_effective": 244,
+      "negative": 438,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Authentication_Bypass": {
+          "positive": 10,
+          "negative": 0
+        },
+        "Command_Injection": {
+          "positive": 29,
+          "negative": 45
+        },
+        "Path_Traversal": {
+          "positive": 60,
+          "negative": 80
+        },
+        "SQL_Injection": {
+          "positive": 217,
+          "negative": 257
+        },
+        "XSS": {
+          "positive": 36,
+          "negative": 56
+        }
+      },
+      "session_id": 141,
+      "app": "dvwa-local",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/dvwa-local-driver.jsonl",
+      "file_sha256": "6bf2b968ec5d842c633ab673e6e979a53a2f5d7d9a8be6abb0465ca76ad4f0fb",
+      "file_present": true
+    },
+    {
+      "pairs": 790,
+      "positive": 352,
+      "positive_effective": 244,
+      "negative": 438,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Authentication_Bypass": {
+          "positive": 10,
+          "negative": 0
+        },
+        "Command_Injection": {
+          "positive": 29,
+          "negative": 45
+        },
+        "Path_Traversal": {
+          "positive": 60,
+          "negative": 80
+        },
+        "SQL_Injection": {
+          "positive": 217,
+          "negative": 257
+        },
+        "XSS": {
+          "positive": 36,
+          "negative": 56
+        }
+      },
+      "session_id": 142,
+      "app": "dvwa-local",
+      "tier": "validation",
+      "mode": "patched",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/dvwa-local-driver.jsonl",
+      "file_sha256": "6bf2b968ec5d842c633ab673e6e979a53a2f5d7d9a8be6abb0465ca76ad4f0fb",
+      "file_present": true
+    },
+    {
+      "pairs": 308,
+      "positive": 149,
+      "positive_effective": 82,
+      "negative": 159,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Command_Injection": {
+          "positive": 29,
+          "negative": 31
+        },
+        "SQL_Injection": {
+          "positive": 80,
+          "negative": 84
+        },
+        "XSS": {
+          "positive": 40,
+          "negative": 44
+        }
+      },
+      "session_id": 143,
+      "app": "bwapp",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/bwapp-driver.jsonl",
+      "file_sha256": "e5cdea22bbfb594aa85c54767d9bc65ceb1a6aff0bc58ef3f8cfb42140206ac2",
+      "file_present": true
+    },
+    {
+      "pairs": 308,
+      "positive": 149,
+      "positive_effective": 82,
+      "negative": 159,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Command_Injection": {
+          "positive": 29,
+          "negative": 31
+        },
+        "SQL_Injection": {
+          "positive": 80,
+          "negative": 84
+        },
+        "XSS": {
+          "positive": 40,
+          "negative": 44
+        }
+      },
+      "session_id": 148,
+      "app": "bwapp",
+      "tier": "validation",
+      "mode": "patched",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/bwapp-driver.jsonl",
+      "file_sha256": "e5cdea22bbfb594aa85c54767d9bc65ceb1a6aff0bc58ef3f8cfb42140206ac2",
+      "file_present": true
+    },
+    {
+      "pairs": 149,
+      "positive": 70,
+      "positive_effective": 70,
+      "negative": 79,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Authentication_Bypass": {
+          "positive": 5,
+          "negative": 0
+        },
+        "Command_Injection": {
+          "positive": 29,
+          "negative": 39
+        },
+        "SQL_Injection": {
+          "positive": 36,
+          "negative": 40
+        }
+      },
+      "session_id": 144,
+      "app": "mutillidae",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/mutillidae-driver.jsonl",
+      "file_sha256": "6a460b2c44a886ed7c7e0b2def1c2f89798989a3003a25bd46fa7ff688ecc4c3",
+      "file_present": true
+    },
+    {
+      "pairs": 149,
+      "positive": 70,
+      "positive_effective": 70,
+      "negative": 79,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Authentication_Bypass": {
+          "positive": 5,
+          "negative": 0
+        },
+        "Command_Injection": {
+          "positive": 29,
+          "negative": 39
+        },
+        "SQL_Injection": {
+          "positive": 36,
+          "negative": 40
+        }
+      },
+      "session_id": 149,
+      "app": "mutillidae",
+      "tier": "validation",
+      "mode": "patched",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/mutillidae-driver.jsonl",
+      "file_sha256": "6a460b2c44a886ed7c7e0b2def1c2f89798989a3003a25bd46fa7ff688ecc4c3",
+      "file_present": true
+    },
+    {
+      "pairs": 40,
+      "positive": 16,
+      "positive_effective": 8,
+      "negative": 24,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "SQL_Injection": {
+          "positive": 8,
+          "negative": 4
+        },
+        "XPath_Injection": {
+          "positive": 8,
+          "negative": 20
+        }
+      },
+      "session_id": 145,
+      "app": "dvws",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/dvws-driver.jsonl",
+      "file_sha256": "ec01e7c6ef72a587a3e1412ecc7c214615778cf71d16c761d7e08a896745c965",
+      "file_present": true
+    },
+    {
+      "pairs": 48,
+      "positive": 33,
+      "positive_effective": 32,
+      "negative": 15,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "Command_Injection": {
+          "positive": 11,
+          "negative": 0
+        },
+        "GraphQL_Introspection": {
+          "positive": 3,
+          "negative": 3
+        },
+        "SQL_Injection": {
+          "positive": 19,
+          "negative": 12
+        }
+      },
+      "session_id": 146,
+      "app": "dvga",
+      "tier": "validation",
+      "mode": "patched",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/dvga-driver.jsonl",
+      "file_sha256": "be788b35441dbd84609f5113ae33486f15c624dc28e8fb13021791f2a220e6e3",
+      "file_present": true
+    },
+    {
+      "pairs": 248,
+      "positive": 148,
+      "positive_effective": 148,
+      "negative": 100,
+      "near_miss_negatives": 0,
+      "by_category": {
+        "XSS": {
+          "positive": 148,
+          "negative": 100
+        }
+      },
+      "session_id": 150,
+      "app": "firing-range",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "scanner_commit": "3085d86",
+      "harness_commit": "3085d86",
+      "run_date": "2026-12-04",
+      "labeled_date": "2026-12-04",
+      "file": "/home/hatch/workspace/round2/labeled/firing-range-driver.jsonl",
+      "file_sha256": "9b9a130c97dfa7a02300d8b4a8424207ea204e0c48a5a3d36d076fd833535413",
+      "file_present": true
+    }
+  ],
+  "excluded": [
+    {
+      "id": 3,
+      "app": "fastapi",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Same fastapi vulnerable run as session 18, scanned on pre-fix code (707e164f, before the CMDi dispatch fix 7280ad22): FA-02 missed \u2014 the CMDi probe went out as GET and 405'd. Session 18 is the same run on fixed code; FA-02 is now a Suspected TP, still not Confirmed (see METHODOLOGY.md \u00a712.1). 443 pairs vs session 18's 427.",
+      "superseded_by": 18
+    },
+    {
+      "id": 8,
+      "app": "nestjs",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "excluded",
+      "reason": "Mislabeled: the XSS pair on /search logged parameter '' and failed to join NE-02 (parameter q). Fixed by dataset_bound_param (remote bf0af98c); the session is replaced by a re-scan, not repaired in place.",
+      "superseded_by": null
+    },
+    {
+      "id": 5,
+      "app": "php",
+      "tier": "validation",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Same 44 pairs as session 6, scanned on pre-fix code (PH-06 missed by the XSS evidence-sweep bug). Session 6 is the same run on fixed code.",
+      "superseded_by": 6
+    },
+    {
+      "id": 11,
+      "app": "laravel",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Same 63 pairs as session 15, scanned on pre-fix code (7280ad22, before the quoteless XSS payload fix 0597b78c): LA-02 missed \u2014 the XSS probe's quotes broke the SQL and the sweep stole the finding to SQL_Injection. Session 15 is the same run on fixed code.",
+      "superseded_by": 15
+    },
+    {
+      "id": 12,
+      "app": "laravel",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Re-run of session 11 on the same pre-fix code (7280ad22); identical score and label. Superseded by session 15.",
+      "superseded_by": 15
+    },
+    {
+      "id": 13,
+      "app": "laravel",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Scored but never labeled (no labeled file exists); same pre-fix run as 11/12 on 7280ad22. Superseded by session 15.",
+      "superseded_by": 15
+    },
+    {
+      "id": 14,
+      "app": "laravel",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Same 63 pairs as session 15, scanned on XSS-sweep-fix-v1 code (15daf751): fix v1 did not change the live outcome \u2014 LA-02 still missed (the scanner got a JSON error response, not HTML reflection). Session 15 is the same run on the quoteless-payload code.",
+      "superseded_by": 15
+    },
+    {
+      "id": 17,
+      "app": "fastapi",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Duplicate run of the same fastapi re-scan on the same code (9217b3b), finished minutes before session 18; identical structure (427 pairs, 10 /export lines). Never scored or labeled. Superseded by session 18, the run whose log was pasted and verified.",
+      "superseded_by": 18
+    },
+    {
+      "id": 19,
+      "app": "rails",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "excluded",
+      "reason": "Dead-target scan: the manual container crashed at Puma boot (missing tmp/pids) before the scan, health check 000, 0 endpoints, 8x Network_Error. Log deleted (dataset-session-19.jsonl), never scored or labeled. The DB session id is consumed; the real rails scan is session 20.",
+      "superseded_by": null
+    },
+    {
+      "id": 129,
+      "app": "vuln_target",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Same target re-scanned in round 2 on the current code (session 133); dedupe_guard keeps only the latest session per (group, mode).",
+      "superseded_by": 133
+    },
+    {
+      "id": 130,
+      "app": "lab_target",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Same target re-scanned in round 2 on the current code (session 134).",
+      "superseded_by": 134
+    },
+    {
+      "id": 131,
+      "app": "coverage_target",
+      "tier": "development",
+      "mode": "vulnerable",
+      "status": "superseded",
+      "reason": "Same target re-scanned in round 2 on the current code (session 135).",
+      "superseded_by": 135
+    }
+  ],
+  "review_rules": {
+    "incidental": "Incidental findings (METHODOLOGY.md \u00a75): a Confirmed finding not in the ground truth is checked by hand against request + response; if real and unlisted it becomes an incidental GT item (never a TP or FP in scoring, labeled 1 for training); if not real it is a precision defect to fix. Counts are reported before and after review.",
+    "near_miss": "Near-misses (METHODOLOGY.md \u00a72): a bench near-miss qualifies as an explicit negative only as a separately reachable endpoint with a matching scanner category, verified in the app's source. Pairs on one label 0 with near_miss=true; findings on one count as FP.",
+    "mode_scoped_labeling": "Mode-scoped labeling: a GT item only labels runs in its modes list (e.g. a bug real in vulnerable mode and absent in safe mode is a positive in one and a negative in the other). needs_auth pairs are excluded entirely, never labeled 0. Labels come only from the ground-truth join on (template, parameter, category), never from the scanner's own verdict.",
+    "grouping": "Grouping: each vulnerable app and its patched twin are ONE group for splitting; training on one and testing on the other is leakage."
+  }
+}
