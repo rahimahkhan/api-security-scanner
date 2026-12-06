@@ -35,6 +35,33 @@
 </div>
 {% endif %}
 
+{% if verify_simple %}
+<div class="card mb-2">
+    <h3>Verify it yourself</h3>
+    <div class="verify-block verify-block-flat">
+        {% if verify_simple.note %}<p class="verify-note">{{ verify_simple.note }}</p>{% endif %}
+        <ol class="verify-steps">
+            {% for step in verify_simple.steps %}<li>{{ step }}</li>{% endfor %}
+        </ol>
+        <p class="verify-line"><strong>You will see:</strong> {{ verify_simple.expected }}</p>
+        <p class="verify-line"><strong>If the site were safe:</strong> {{ verify_simple.safe }}</p>
+    </div>
+    {% if verify_technical %}
+    <details class="tech-details">
+        <summary>Reproduction (technical)</summary>
+        <div class="verify-block verify-block-flat">
+            {% if verify_technical.note %}<p class="verify-note">{{ verify_technical.note }}</p>{% endif %}
+            <ol class="verify-steps">
+                {% for step in verify_technical.steps %}<li>{{ step }}</li>{% endfor %}
+            </ol>
+            <p class="verify-line"><strong>Expected:</strong> {{ verify_technical.expected }}</p>
+            <p class="verify-line"><strong>Safe control:</strong> {{ verify_technical.safe }}</p>
+        </div>
+    </details>
+    {% endif %}
+</div>
+{% endif %}
+
 <div class="card mb-2">
     <h3>Steps to verify manually</h3>
     <p class="text-muted">Use only a target and test account you are authorized to test. Prefer staging where possible.</p>

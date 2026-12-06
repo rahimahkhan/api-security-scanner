@@ -42,6 +42,7 @@ from dashboard.friendly_attacks import (
     confirmed_attack_names, found_in_text, friendly_for, friendly_map,
     verdict_label,
 )
+from dashboard.verification_steps import verification_for, verification_map
 from dashboard import assistant as assistant_engine
 from dashboard.manual_verify import manual_verify_steps
 from core.rate_limit import rate_limited, scan_limit, assistant_limit
@@ -860,7 +861,10 @@ def results(session_id):
         "parameter": getattr(f, "parameter", "") or "",
         "signature_triggered": f.signature_triggered,
         "proof_detail": _proof_detail(f),
-        "request_payload": f.request_payload,
+        # Legacy findings (stored before the payload column existed, or
+        # read back from older payload formats) may not carry the
+        # attribute at all — default instead of raising.
+        "request_payload": getattr(f, "request_payload", "") or "",
         "response_status": f.response_status,
     } for f in findings]
     # Legacy completed session opened directly: its aggregates are
@@ -875,6 +879,8 @@ def results(session_id):
     # grouped data itself is untouched — these are extra display keys
     # the Simple rendering reads; Technical view ignores them.
     all_vulns = [v for g in endpoint_groups for v in g["vulns"]]
+    _finding_by_id = {d["id"]: d for d in finding_dicts
+                      if d.get("id") is not None}
     for v in all_vulns:
         info = friendly_for(v["attack_type"])
         v["friendly_title"] = info["friendly"]
@@ -884,6 +890,26 @@ def results(session_id):
         v["found_in_text"] = found_in_text(v.get("parameters") or [])
         n = v.get("finding_count") or 0
         v["tested_text"] = f"tested {n} ways" if n > 1 else ""
+        # Verification steps (2026-12-06): every finding carries the
+        # steps to check it by hand, parameterised from the strongest
+        # finding's own record (URL, payload, stored evidence) and
+        # its top parameter instance. Presentation only — the grouped
+        # data and counts are untouched.
+        _fd = _finding_by_id.get(v.get("top_finding_id")) or {}
+        _inst = v["instances"][0] if v.get("instances") else {}
+        _verify = verification_for({
+            "attack_type": v["attack_type"],
+            "url": _fd.get("url") or v.get("url") or "",
+            "method": _fd.get("method") or v.get("method") or "GET",
+            "parameter": _fd.get("parameter") or _inst.get("parameter") or "",
+            "request_payload": (_fd.get("request_payload")
+                                or _inst.get("payload") or ""),
+            "evidence": _inst.get("evidence") or "",
+            "proof_detail": _fd.get("proof_detail"),
+            "finding_status": v["finding_status"],
+        })
+        v["verify_simple"] = _verify["simple"]
+        v["verify_technical"] = _verify["technical"]
     confirmed_names = confirmed_attack_names(all_vulns)
     confirmed_problems = sum(
         1 for v in all_vulns if v["finding_status"] == "Confirmed")
@@ -923,6 +949,7 @@ def results(session_id):
         total_endpoints=total_endpoints,
         passed_count=passed_count,
         friendly_map=friendly_map(),
+        verification_map=verification_map(),
         confirmed_names=confirmed_names,
         confirmed_problems=confirmed_problems,
         possible_problems=possible_problems,
@@ -999,10 +1026,24 @@ def finding_detail(finding_id):
             finding.ml_score,
             finding.lstm_score,
         )
+    _proof = _proof_detail(finding) if finding else None
+    _verify = None
+    if finding:
+        _verify = verification_for({
+            "attack_type": finding.attack_type,
+            "url": finding.endpoint.url if finding.endpoint else "",
+            "method": finding.endpoint.method if finding.endpoint else "GET",
+            "parameter": getattr(finding, "parameter", "") or "",
+            "request_payload": getattr(finding, "request_payload", "") or "",
+            "proof_detail": _proof,
+            "finding_status": finding.finding_status,
+        })
     return render_template(
         "report.html",
         finding=finding,
-        proof_detail=_proof_detail(finding) if finding else None,
+        proof_detail=_proof,
+        verify_simple=_verify["simple"] if _verify else None,
+        verify_technical=_verify["technical"] if _verify else None,
         manual_steps=manual_verify_steps(
             finding.attack_type,
             finding.endpoint.url if finding and finding.endpoint else "",
@@ -1023,6 +1064,7 @@ def finding_latest():
                 best = (rank, f)
     if best is None:
         return render_template("report.html", finding=None, proof_detail=None,
+                               verify_simple=None, verify_technical=None,
                                manual_steps=[], empty_state=True)
     return redirect(url_for("dashboard.finding_detail", finding_id=best[1].id))
 
@@ -1077,6 +1119,9 @@ def export_report(session_id):
             "lstm_score": f.lstm_score,
             "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
             "recommendation": f.recommendation,
+            # Verification steps in exports read the same record
+            # (2026-12-06); getattr for legacy findings.
+            "request_payload": getattr(f, "request_payload", "") or "",
             "response_status": f.response_status,
             "response_size": f.response_size,
             "response_time": f.response_time
@@ -1620,6 +1665,10 @@ def api_get_session(session_id):
             "lstm_score": f.lstm_score,
             "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
             "recommendation": f.recommendation,
+            # The live results view renders each finding's
+            # verification steps from its own record (2026-12-06).
+            # getattr: legacy findings may not carry the attribute.
+            "request_payload": getattr(f, "request_payload", "") or "",
             "response_status": f.response_status,
             "response_size": f.response_size,
             "response_time": f.response_time
