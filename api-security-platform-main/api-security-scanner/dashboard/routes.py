@@ -594,8 +594,8 @@ def _unique_username(base: str) -> str:
 
 @dashboard_bp.route("/login", methods=["GET"])
 def login():
-    if session.get("user_id"):
-        return redirect(url_for("dashboard.dashboard"))
+    # Always show the form (prototype behaviour), even with a live session:
+    # a nav click must never silently auto-enter the dashboard.
     next_url = request.args.get("next") or url_for("dashboard.dashboard")
     if not next_url.startswith("/"):
         next_url = url_for("dashboard.dashboard")
@@ -607,10 +607,7 @@ def login():
 
 @dashboard_bp.route("/signup", methods=["GET"])
 def signup():
-    if not is_auth_enabled():
-        return redirect(url_for("dashboard.dashboard"))
-    if session.get("user_id"):
-        return redirect(url_for("dashboard.dashboard"))
+    # Always show the form, even with a live session.
     return render_template("signup.html",
                            firebase_config=firebase_web_config(),
                            firebase_configured=firebase_configured())
@@ -618,8 +615,6 @@ def signup():
 
 @dashboard_bp.route("/forgot-password", methods=["GET"])
 def forgot_password():
-    if session.get("user_id"):
-        return redirect(url_for("dashboard.index"))
     return render_template("forgot_password.html",
                            firebase_config=firebase_web_config(),
                            firebase_configured=firebase_configured())
@@ -1124,9 +1119,8 @@ def export_report(session_id):
             "lstm_score": f.lstm_score,
             "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
             "recommendation": f.recommendation,
-            # The live results view renders each finding's
-            # verification steps from its own record (2026-12-06).
-            # getattr: legacy findings may not carry the attribute.
+            # Verification steps in exports read the same record
+            # (2026-12-06); getattr for legacy findings.
             "request_payload": getattr(f, "request_payload", "") or "",
             "response_status": f.response_status,
             "response_size": f.response_size,
@@ -1368,7 +1362,9 @@ def my_account():
     user = _current_user()
     scan_count = len(get_all_sessions(user.id)) if user else 0
     return render_template("account.html", user=user, notice=notice,
-                           scan_count=scan_count)
+                           scan_count=scan_count,
+                           firebase_config=firebase_web_config(),
+                           firebase_configured=firebase_configured())
 
 
 @dashboard_bp.route("/settings")
