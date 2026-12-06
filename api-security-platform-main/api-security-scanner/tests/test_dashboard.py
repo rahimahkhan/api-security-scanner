@@ -27,7 +27,11 @@ def test_dashboard_complete_pipeline_ui():
     response = client.get("/new-scan")
     assert response.status_code == 200
     assert b"New scan" in response.data
-    assert b"https://api.example.com" in response.data
+    # The target field opens EMPTY (2026-12-06 autofill fix on
+    # main): the placeholder is only a format hint and now reads
+    # https://example.com — the old api.example.com placeholder
+    # assertion predates that deliberate change.
+    assert b"https://example.com" in response.data
     assert b"complete pipeline" in response.data
     assert b"Export SARIF" not in response.data
     assert b"module_sqli" not in response.data

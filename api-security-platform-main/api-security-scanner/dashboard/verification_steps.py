@@ -31,6 +31,21 @@ an entry here, with both variants.
 way the friendly-attacks test does and fails if one is missing.
 Unknown types fall back to a generic template driven by whatever the
 finding record carries — never an empty block.
+
+Parameter location (2026-12-06 wording fix, Zohaib's live report):
+the steps must speak the language of how the parameter actually
+travels. The first version told users of a JSON API finding to
+"type the text in the 'featured_only' input field and send the
+form" — but that endpoint has no form and no field; the parameter
+rides in the address, and the user got stuck. The builder therefore
+resolves the parameter's location from the finding record (an
+explicit ``param_location`` when a record carries one, the stored
+``path`` marker for path-appended probes, else the method: GET /
+DELETE parameters ride in the URL, the rest are body fields) and,
+for the URL case, renders link steps: a complete ready-to-paste
+address with the payload already inside it (URL-encoded), the
+ordinary address to compare against, and no form phrasing anywhere.
+Field findings keep the field wording they always had.
 """
 
 # Placeholders a template may use. The builder substitutes every one
@@ -42,6 +57,10 @@ finding record carries — never an empty block.
 #   {field}   plain phrase: "the 'id' input field" / "the input field"
 #   {payload} the stored payload, else the canonical probe payload
 #   {origin}  the site's own origin (scheme + host) of {url}
+#   {payload_url}  {url} with the payload substituted into the
+#                  parameter's query-string slot, URL-encoded — the
+#                  complete ready-to-paste test link (query findings)
+#   {normal_url}   the finding's ordinary address, for comparison
 
 SIMPLE_TITLE = "Verify it yourself"
 TECHNICAL_TITLE = "Reproduction"
@@ -814,6 +833,245 @@ VERIFICATION = {
     ),
 }
 
+# --- Query-mode Simple variants -------------------------------------
+# When a finding's parameter rides in the URL (see _param_location),
+# the field-based Simple steps above would send the user hunting for
+# a form that does not exist — the duck-store case Zohaib hit live:
+# a JSON API endpoint whose "Verify it yourself" block said to type
+# the payload into an input field. These variants re-tell the same
+# checks as link tests: paste the ready-made address (payload already
+# inside it, encoded), open the ordinary address, compare. Only the
+# types whose field steps can actually occur on a URL parameter get
+# a curated variant; any other form-assuming type falls back to the
+# generated frames further below.
+
+def _qs(steps, expected, safe):
+    """One query-mode Simple variant (keeps the table readable)."""
+    return {"steps": steps, "expected": expected, "safe": safe}
+
+
+_LINK_FRAME = [
+    "Paste this link into your browser's address bar and open it "
+    "— it is the page's own address with the test text placed "
+    "inside it: {payload_url}",
+    "Now open the ordinary address — a normal value where the "
+    "test text sits — and compare what comes back: {normal_url}",
+    "Look at how the two answers differ.",
+]
+
+_TIME_LINK_FRAME = [
+    "Open the ordinary address and time how long it takes to "
+    "answer: {normal_url}",
+    "Now open the test link — the same address with a waiting "
+    "instruction inside it — and time it again: {payload_url}",
+    "Compare the two times.",
+]
+
+_QUERY_SIMPLE = {
+    "SQL_Injection": _qs(
+        _LINK_FRAME,
+        "The test link's answer breaks the page's own rule — for "
+        "example it lists records the ordinary link keeps hidden, "
+        "or signs you in without a real password — because the "
+        "database treated the text inside the address as part of "
+        "its question.",
+        "The site refuses the test link, or treats the text inside "
+        "it as an ordinary value: an error, an empty list, or "
+        "exactly the ordinary answer — the database never obeys "
+        "the text in the address.",
+    ),
+    "SQL_Injection_GET": _qs(
+        _LINK_FRAME,
+        "The test link shows far more than it should — for example "
+        "every record in the list instead of the few the ordinary "
+        "link shows — because the database treated the text in the "
+        "address as an always-true condition.",
+        "The test link shows nothing extra: the text is treated "
+        "as an ordinary search word that matches no record, or "
+        "the link is refused with an error.",
+    ),
+    "SQL_Injection_Error": _qs(
+        [
+            "Paste this link into your browser's address bar and "
+            "open it — the address carries a single quote mark "
+            "inside it: {payload_url}",
+            "Read the reply, then open the ordinary address and "
+            "compare: {normal_url}",
+        ],
+        "The test link answers with a database error message "
+        "(words like SQL syntax or the database maker's name) "
+        "instead of a normal page — the quote in the address "
+        "broke the database question, which proves text from the "
+        "address reaches the database unchanged.",
+        "The test link answers normally — an empty result or a "
+        "polite message — with no database error text anywhere.",
+    ),
+    "SQL_Injection_Time": _qs(
+        _TIME_LINK_FRAME,
+        "The test link takes about 5 seconds longer — the "
+        "database waited because the text in the address told it "
+        "to. A delay you can switch on and off with the link "
+        "proves the database obeys text from the address.",
+        "Both links answer in about the same time — the waiting "
+        "instruction in the address never ran.",
+    ),
+    "XSS": _qs(
+        [
+            "Paste this link into your browser's address bar and "
+            "open it — the page's address with the test text "
+            "placed inside it: {payload_url}",
+            "Look at the page that comes back — and, if the text "
+            "is saved, at the page where it is later shown.",
+            "Compare with the ordinary address: {normal_url}",
+        ],
+        "A small popup box appears, or the text comes back "
+        "exactly as written, code marks and all — the page ran "
+        "the text from the address as instructions instead of "
+        "printing it as words.",
+        "The text comes back as plain words (the code marks "
+        "shown as harmless text or removed) and no popup appears.",
+    ),
+    "Cross_Site_Scripting": _qs(
+        [
+            "Paste this link into your browser's address bar and "
+            "open it — the page's address with the test text "
+            "placed inside it: {payload_url}",
+            "Look at the page that comes back — and, if the text "
+            "is saved, at the page where it is later shown.",
+            "Compare with the ordinary address: {normal_url}",
+        ],
+        "A small popup box appears, or the text comes back "
+        "exactly as written, code marks and all — the page ran "
+        "the text from the address as instructions instead of "
+        "printing it as words.",
+        "The text comes back as plain words (the code marks "
+        "shown as harmless text or removed) and no popup appears.",
+    ),
+    "Command_Injection": _qs(
+        _LINK_FRAME,
+        "The test link's answer contains the server's own system "
+        "file contents (lines of system account names) — the "
+        "server ran the text inside the address as a system "
+        "command.",
+        "The test link is refused, or its text is treated as an "
+        "ordinary value — no system file contents ever appear in "
+        "the answer.",
+    ),
+    "Command_Injection_Time": _qs(
+        _TIME_LINK_FRAME,
+        "The test link takes about 5 seconds longer — the server "
+        "paused because the text in the address told it to wait. "
+        "A delay you can switch on and off with the link proves "
+        "the server runs text from the address as commands.",
+        "Both links answer in about the same time — the text "
+        "caused no pause, so it never reached the server's "
+        "commands.",
+    ),
+    "Local_File_Inclusion": _qs(
+        _LINK_FRAME,
+        "The test link displays the server's system account file "
+        "(lines of names with numbers) — a private file from "
+        "inside the server that no visitor should ever see.",
+        "The test link shows an error or the normal page — the "
+        "path written in the address is refused and no private "
+        "file is shown.",
+    ),
+    "Open_Redirect": _qs(
+        [
+            "Paste this link into your browser's address bar and "
+            "open it — the page's address with an outside address "
+            "placed inside it: {payload_url}",
+            "Watch where your browser ends up.",
+            "Compare with the ordinary address: {normal_url}",
+        ],
+        "Your browser leaves this site and lands on the outside "
+        "address the link carried — the site bounced you wherever "
+        "the address said, with no check.",
+        "The site refuses the outside address, or the link lands "
+        "on a page inside this same site.",
+    ),
+    "Verbose_Error_Exposure": _qs(
+        [
+            "Paste this link into your browser's address bar and "
+            "open it — the address carries the same broken value "
+            "the scanner used: {payload_url}",
+            "Read the error page that comes back, top to bottom.",
+            "Compare with the ordinary address: {normal_url}",
+        ],
+        "The error page shows the site's insides: file paths, "
+        "program code lines, database wording or version "
+        "numbers. That detail is a map for attackers, and it is "
+        "what the scanner recorded.",
+        "The error page is plain and short (a sorry message and "
+        "nothing technical) — no insides are shown.",
+    ),
+}
+
+for _attack, _variant in _QUERY_SIMPLE.items():
+    VERIFICATION[_attack]["simple_query"] = _variant
+
+# Generic fallback frames for form-assuming types with no curated
+# query variant (e.g. a credential probe against a GET login form):
+# the steps are generated, and the type's own expected/safe lines
+# pass through _rephrase_for_link so no form wording survives.
+_QUERY_SIMPLE_FALLBACK_STEPS = [
+    "Paste this link into your browser's address bar and open it "
+    "— the page's own address with the test text placed inside "
+    "it: {payload_url}",
+    "Now open the ordinary address and compare what comes back: "
+    "{normal_url}",
+]
+
+# Technical query steps: the FULL test URL, payload already placed
+# and encoded, is the reproduction — plus the payload in plain form
+# and the baseline to compare against.
+_QUERY_TECHNICAL_STEPS = [
+    "Send a {method} request to this full URL — the payload "
+    "already sits in the {param} query parameter, URL-encoded: "
+    "{payload_url}",
+    "The payload in plain form: {payload}",
+    "Compare with the same request carrying an ordinary value "
+    "for {param} (baseline: {normal_url}).",
+]
+
+# Path mode: the probe payload was appended inside the address
+# itself (the record's parameter is the literal marker "path"), so
+# the steps point at the address, never at a field.
+_PATH_SIMPLE_STEPS = [
+    "Open this link — the test text sits inside the address "
+    "itself, at the end: {url}",
+    "Now open the same page with the ordinary name or number in "
+    "the address instead of the test text.",
+    "Compare what the two addresses bring back.",
+]
+
+_PATH_TECHNICAL_STEPS = [
+    "Send a {method} request to {url} — the payload rides "
+    "inside the address path itself.",
+    "Compare with the same address carrying the ordinary value "
+    "in that path segment.",
+]
+
+# Form-flavoured phrases that must not survive into a link test's
+# expected/safe lines when a type has no curated query variant.
+_LINK_REPHRASES = [
+    ("the typed instruction", "the instruction in the link"),
+    ("a typed instruction", "an instruction in the link"),
+    ("typed instruction", "instruction in the link"),
+    ("the typed text", "the text in the link"),
+    ("typed text", "text in the link"),
+    ("ordinary typing", "ordinary text"),
+    ("your text was treated", "the text in the link was treated"),
+]
+
+
+def _rephrase_for_link(text):
+    out = text or ""
+    for old, new in _LINK_REPHRASES:
+        out = out.replace(old, new)
+    return out
+
+
 # Generic template for attack types with no curated entry (a newer
 # detector than this dashboard). Driven entirely by the finding
 # record, so the block is honest about what it does and does not know.
@@ -852,7 +1110,124 @@ _GENERIC = {
     },
 }
 
-_PLACEHOLDERS = ("url", "method", "param", "field", "payload", "origin")
+_GENERIC["simple_query"] = _qs(
+    [
+        "Paste this link into your browser's address bar and "
+        "open it — the page's own address with the scanner's "
+        "test text placed inside it: {payload_url}",
+        "Then open the ordinary address and compare what comes "
+        "back: {normal_url}",
+    ],
+    "The test link brings back the unusual answer the scanner "
+    "recorded — that repeated behaviour is the finding.",
+    "The test link is refused, or answers exactly like the "
+    "ordinary address — nothing unusual happens.",
+)
+
+_PLACEHOLDERS = ("url", "method", "param", "field", "payload", "origin",
+                 "payload_url", "normal_url")
+
+
+def _param_location(finding, method, param):
+    """Where the finding's parameter actually travels.
+
+    The record is the authority, in this order: an explicit
+    ``param_location`` / ``parameter_location`` value when a record
+    carries one; the scanner's stored ``path`` marker (the payload
+    was appended inside the address itself — see
+    core/request_engine.dataset_bound_param); the method (a GET /
+    DELETE parameter can only ride in the URL — the request engine
+    binds those probes to the query string or the path, never to a
+    body); otherwise a body field (HTML form or JSON). Returns
+    "query", "path", "field", or "" when no single parameter
+    carried the payload (fixed bodies, baselines, header probes).
+    """
+    explicit = str(
+        finding.get("param_location")
+        or finding.get("parameter_location") or "").strip().lower()
+    if explicit in ("query", "url", "query_string", "querystring"):
+        return "query"
+    if explicit == "path":
+        return "path"
+    if explicit in ("field", "form", "body", "json", "form_field",
+                    "json_field"):
+        return "field"
+    if not param:
+        return ""
+    if param == "path":
+        return "path"
+    if method in ("GET", "DELETE", "HEAD"):
+        return "query"
+    return "field"
+
+
+def _payload_url(url, param, payload):
+    """``url`` with ``payload`` placed in ``param``'s query slot.
+
+    Any existing value for the parameter is replaced (the stored
+    address often carries the ordinary value from discovery, e.g.
+    ?id=1). The payload is percent-encoded with no safe characters,
+    so the link can be pasted into a browser address bar exactly
+    as rendered. Non-absolute URLs are returned unchanged.
+    """
+    from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
+    try:
+        parts = urlsplit(url or "")
+    except Exception:
+        return url
+    if not parts.scheme or not parts.netloc or not param:
+        return url
+    pairs = [(k, v) for k, v in
+             parse_qsl(parts.query, keep_blank_values=True)
+             if k != param]
+    pairs.append((param, payload))
+    query = "&".join(
+        f"{quote(str(k), safe='')}={quote(str(v), safe='')}"
+        for k, v in pairs)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path,
+                       query, parts.fragment))
+
+
+def _form_assuming(template):
+    """True when the template's Simple steps send the user to a
+    form field — the wording that strands API users."""
+    joined = " ".join(template["simple"]["steps"])
+    return ("{field}" in joined
+            or "type exactly this text" in joined
+            or "Send the form" in joined)
+
+
+def _select_block(template, variant, location):
+    """Pick the steps/expected/safe dict for one variant, honouring
+    the parameter's location. Observational templates keep their
+    own steps in every mode (their checks never assumed a form,
+    except Verbose_Error_Exposure, which has a curated variant)."""
+    base = template[variant]
+    if location == "query":
+        if variant == "technical":
+            if template.get("observational"):
+                return base
+            return {"steps": _QUERY_TECHNICAL_STEPS,
+                    "expected": base["expected"],
+                    "safe": base["safe"]}
+        if template.get("simple_query"):
+            return template["simple_query"]
+        if template.get("observational"):
+            return base
+        if _form_assuming(template):
+            return {"steps": _QUERY_SIMPLE_FALLBACK_STEPS,
+                    "expected": _rephrase_for_link(base["expected"]),
+                    "safe": _rephrase_for_link(base["safe"])}
+        return base
+    if location == "path" and _form_assuming(template):
+        if variant == "simple":
+            return {"steps": _PATH_SIMPLE_STEPS,
+                    "expected": _rephrase_for_link(base["expected"]),
+                    "safe": _rephrase_for_link(base["safe"])}
+        return {"steps": _PATH_TECHNICAL_STEPS,
+                "expected": base["expected"],
+                "safe": base["safe"]}
+    return base
 
 
 def _origin_of(url):
@@ -873,8 +1248,7 @@ def _substitute(text, subs):
     return out
 
 
-def _render(template, subs, stored_evidence, variant):
-    block = template[variant]
+def _render(block, template, subs, stored_evidence, variant):
     rendered = {
         "steps": [_substitute(step, subs) for step in block["steps"]],
         "expected": _substitute(block["expected"], subs),
@@ -900,9 +1274,12 @@ def verification_for(finding):
     ``finding`` is a dict carrying any of: attack_type, url, method,
     parameter, payload (or request_payload), evidence,
     response_status, finding_status, proof_detail (dict with
-    ``actual``/``reason``). Returns {"simple": {...}, "technical":
-    {...}}, each {"steps": [...], "expected": str, "safe": str,
-    "note": str} — fully substituted, no placeholders left.
+    ``actual``/``reason``), and optionally param_location (where
+    the parameter travels: query / path / field — inferred from
+    the method and the stored ``path`` marker when absent).
+    Returns {"simple": {...}, "technical": {...}}, each {"steps":
+    [...], "expected": str, "safe": str, "note": str} — fully
+    substituted, no placeholders left.
     """
     finding = finding or {}
     attack = finding.get("attack_type") or ""
@@ -928,6 +1305,12 @@ def verification_for(finding):
     if len(evidence) > 300:
         evidence = evidence[:297] + "..."
 
+    # The steps must match how the parameter travels (see the
+    # module docstring): a URL parameter gets link steps with the
+    # payload already inside the address; a body field keeps the
+    # field wording.
+    location = _param_location(finding, method, param)
+
     subs = {
         "url": url,
         "method": method,
@@ -936,10 +1319,17 @@ def verification_for(finding):
                   else "the input field"),
         "payload": payload,
         "origin": _origin_of(url),
+        "payload_url": (_payload_url(url, param, payload)
+                        if location == "query" else url),
+        "normal_url": url,
     }
     return {
-        "simple": _render(template, subs, evidence, "simple"),
-        "technical": _render(template, subs, evidence, "technical"),
+        "simple": _render(
+            _select_block(template, "simple", location),
+            template, subs, evidence, "simple"),
+        "technical": _render(
+            _select_block(template, "technical", location),
+            template, subs, evidence, "technical"),
     }
 
 
@@ -947,40 +1337,45 @@ def verification_map():
     """JSON-ready copy of the raw templates, for the live view's JS.
 
     Shape: {attack_type: {"payload": ..., "observational": bool,
-    "simple": {...}, "technical": {...}}} plus "_generic" and
-    "_titles". Embedded in the results page so the in-progress
+    "simple": {...}, "technical": {...}, and "simple_query" where a
+    type carries one}} plus "_generic", "_titles" and "_location"
+    (the generated URL/path step frames). Embedded in the results page so the in-progress
     rendering substitutes the exact same templates the server uses
     for the completed view — the two can never drift apart.
     """
+    def _variant(block):
+        return {
+            "steps": list(block["steps"]),
+            "expected": block["expected"],
+            "safe": block["safe"],
+        }
+
     table = {}
     for attack, entry in VERIFICATION.items():
-        table[attack] = {
+        row = {
             "payload": entry["payload"],
             "observational": bool(entry.get("observational")),
-            "simple": {
-                "steps": list(entry["simple"]["steps"]),
-                "expected": entry["simple"]["expected"],
-                "safe": entry["simple"]["safe"],
-            },
-            "technical": {
-                "steps": list(entry["technical"]["steps"]),
-                "expected": entry["technical"]["expected"],
-                "safe": entry["technical"]["safe"],
-            },
+            "simple": _variant(entry["simple"]),
+            "technical": _variant(entry["technical"]),
         }
+        if entry.get("simple_query"):
+            row["simple_query"] = _variant(entry["simple_query"])
+        table[attack] = row
     table["_generic"] = {
         "payload": _GENERIC["payload"],
         "observational": False,
-        "simple": {
-            "steps": list(_GENERIC["simple"]["steps"]),
-            "expected": _GENERIC["simple"]["expected"],
-            "safe": _GENERIC["simple"]["safe"],
-        },
-        "technical": {
-            "steps": list(_GENERIC["technical"]["steps"]),
-            "expected": _GENERIC["technical"]["expected"],
-            "safe": _GENERIC["technical"]["safe"],
-        },
+        "simple": _variant(_GENERIC["simple"]),
+        "technical": _variant(_GENERIC["technical"]),
+        "simple_query": _variant(_GENERIC["simple_query"]),
+    }
+    # The generated location frames, so a JSON consumer can mirror
+    # the server's location-aware rendering exactly.
+    table["_location"] = {
+        "query_technical_steps": list(_QUERY_TECHNICAL_STEPS),
+        "query_simple_fallback_steps": list(
+            _QUERY_SIMPLE_FALLBACK_STEPS),
+        "path_simple_steps": list(_PATH_SIMPLE_STEPS),
+        "path_technical_steps": list(_PATH_TECHNICAL_STEPS),
     }
     table["_titles"] = {"simple": SIMPLE_TITLE, "technical": TECHNICAL_TITLE}
     table["_notes"] = {
