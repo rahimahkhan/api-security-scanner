@@ -616,25 +616,28 @@ table.data tbody tr:hover { background: var(--card-2); }
     color: #e8edf7; font-family: var(--font);
     padding: 1rem 1rem 2rem;
 }
-/* Blurred homepage backdrop (2026-12-06): the auth card used to open
-   on a flat blank background. Behind it now sits a full-viewport,
-   dimmed evocation of the homepage hero — the site's own navy +
-   royal-blue glows and a giant blurred X mark — built purely from
-   CSS gradients and the brand glyph: no iframe, no image assets, no
-   extra requests. The card itself is opaque white, so form contrast
-   is exactly what it was. */
+/* Blurred homepage backdrop (2026-12-06, revised the same day on
+   Zohaib's order: "the login page must not look separate — its
+   background should BE the Xploiter homepage"). Behind the card sits
+   a full-viewport snapshot OF THE ACTUAL HOMEPAGE
+   (static/img/home-backdrop.jpg — a compressed still of the landing
+   page, ~45 KB), blurred and dimmed under a navy veil. It is a
+   static image, never an iframe of the live page, so auth stays
+   exactly as fast and self-contained as before. The earlier
+   CSS-gradient evocation read as plain pale/white on phones, which
+   is why it was replaced. The card itself is opaque white, so form
+   contrast is exactly what it was. */
 .auth-page::before {
     content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
     background:
-        radial-gradient(58rem 30rem at 50% -6rem, rgba(37, 99, 235, 0.38), rgba(37, 99, 235, 0) 62%),
-        radial-gradient(40rem 26rem at 88% 108%, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0) 65%),
-        radial-gradient(34rem 22rem at 6% 96%, rgba(37, 99, 235, 0.16), rgba(37, 99, 235, 0) 65%);
+        linear-gradient(180deg, rgba(13, 21, 38, 0.42), rgba(13, 21, 38, 0.55)),
+        url("../img/home-backdrop.jpg") center top / cover no-repeat;
+    filter: blur(9px);
+    transform: scale(1.07);
 }
 .auth-page::after {
-    content: "X"; position: fixed; z-index: -1; pointer-events: none;
-    right: -6vmin; top: 6vh;
-    font-family: var(--font); font-weight: 800; font-size: 58vmin; line-height: 1;
-    color: rgba(96, 165, 250, 0.13); filter: blur(26px);
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(120% 90% at 50% 0%, rgba(13, 21, 38, 0) 55%, rgba(13, 21, 38, 0.35) 100%);
 }
 .auth-top { display: flex; align-items: center; justify-content: space-between; max-width: 900px; width: 100%; margin: 0 auto 1.5rem; }
 .auth-top a.back-home { color: #7ea4f5; font-size: 0.92rem; font-weight: 600; }
@@ -650,8 +653,8 @@ table.data tbody tr:hover { background: var(--card-2); }
 .auth-brand p { color: #aebbda; font-size: 0.95rem; margin-top: 0.3rem; }
 .auth-card {
     background: #fff; color: #0f172a; border-radius: 18px; padding: 2rem;
-    width: 100%; max-width: 460px; margin: 0 auto;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    width: 100%; max-width: 430px; margin: 0 auto;
+    box-shadow: 0 14px 36px rgba(2, 8, 30, 0.30);
 }
 .auth-card h2 { font-size: 1.35rem; font-weight: 800; }
 .auth-card .sub { color: #64748b; font-size: 0.92rem; margin: 0.25rem 0 1.4rem; }
@@ -1422,4 +1425,122 @@ tbody tr:hover .btn:hover,tbody tr:hover .btn-sm:hover{background:#0f1e2e!import
     .home .stat-band { grid-template-columns: 1fr 1fr; }
     .home .screen-body { padding: 1.1rem; }
     .home .hero-metrics .metric { flex: 1 1 42%; }
+}
+
+/* ============================================================
+   Results + Login UX round 2026-12-06 (Zohaib's combined spec)
+   - Findings on the results page are COMPACT and collapsed: one
+     row per attack with a Verify action; the full verification
+     instructions live on the dedicated finding (verification)
+     view, never inline in the list.
+   - The finding view is the verification page: overview, steps,
+     proof & evidence, remediation, prev/next + back-to-results.
+   - Login/signup/forgot: card centred, consistent 46px controls,
+     and the blurred real-homepage backdrop (see .auth-page::before).
+   ============================================================ */
+
+/* ---------- Auth: centring + consistent controls ---------- */
+.auth-page { min-height: 100vh; min-height: 100dvh; }
+.auth-brand { margin-top: auto; }
+.auth-foot { margin-bottom: auto; }
+.auth-card .field input { height: 46px; }
+.auth-card .btn-google, .auth-card .btn-primary { min-height: 46px; }
+.auth-card .field input, .auth-card .btn-google, .auth-card .btn-primary { border-radius: 12px; }
+/* The backdrop is now always the dimmed homepage (dark-leaning in
+   both themes), so the brand/top/foot text keeps its on-dark
+   colours even when the user picked the light theme. */
+[data-theme="light"] .auth-brand h1 { color: #fff; }
+[data-theme="light"] .auth-brand p { color: #c6d3ee; }
+[data-theme="light"] .auth-top a.back-home { color: #a9c3fa; }
+[data-theme="light"] .auth-foot { color: #93a5cc; }
+@media (max-width: 720px) {
+    /* Phones: natural top spacing instead of forced centring, and
+       the card takes ~90% of the width (page padding does it). */
+    .auth-brand { margin-top: 0.5rem; }
+    .auth-foot { margin-bottom: 0; }
+    /* A cover-crop of the landscape snapshot would show only an
+       anonymous slice on a portrait phone, so phones get their own
+       snapshot: the homepage captured at phone width (stacked hero,
+       same page), cover-fit and blurred the same way. */
+    .auth-page::before {
+        background-image: linear-gradient(180deg, rgba(13,21,38,.40), rgba(13,21,38,.56)), url("../img/home-backdrop-mobile.jpg");
+        background-size: cover, cover;
+        background-repeat: no-repeat;
+        filter: blur(6px);
+    }
+}
+
+/* ---------- Results: stat cards with icons ---------- */
+.summary-card .k { display: flex; align-items: center; gap: 0.45rem; }
+.summary-card .stat-ico { width: 15px; height: 15px; flex: 0 0 auto; color: var(--blue); }
+
+/* ---------- Results: compact finding rows ---------- */
+.finding-row {
+    display: flex; align-items: flex-start; gap: 0.6rem; flex-wrap: wrap;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card-2); padding: 0.6rem 0.8rem;
+}
+/* display:block overrides the homepage block's global .row-main
+   (a flex row for the landing report preview) — inside a finding
+   row the title, description and meta stack vertically. */
+.finding-row .row-main { display: block; flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.finding-row .row-title { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; font-size: 0.92rem; }
+.finding-row .row-desc { display: block; font-size: 0.86rem; color: var(--text-2); margin-top: 0.2rem; }
+.finding-row .row-meta { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
+.finding-row .row-side { display: flex; align-items: center; gap: 0.6rem; margin-left: auto; }
+.verify-cta { white-space: nowrap; border-color: var(--blue); color: var(--blue); font-weight: 700; }
+.verify-cta:hover { background: var(--blue); border-color: var(--blue); color: #fff; text-decoration: none; }
+/* Returned-from-finding flash: the card the user just verified. */
+.endpoint-card.return-flash { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* ---------- Verification view (finding detail) ---------- */
+.verify-nav {
+    display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+    margin-bottom: 1.1rem;
+}
+.verify-nav .spacer { flex: 1; }
+.status-note {
+    border: 1px solid var(--border); border-left: 4px solid var(--border-strong);
+    border-radius: 10px; padding: 0.7rem 0.9rem; font-size: 0.9rem;
+    color: var(--text-2); margin: 0.7rem 0 0;
+}
+.status-note.confirmed { border-left-color: #16a34a; background: #f0fdf4; }
+.status-note.suspected { border-left-color: #d97706; background: #fffbeb; }
+[data-theme="dark"] .status-note.confirmed { background: rgba(22, 163, 74, 0.12); }
+[data-theme="dark"] .status-note.suspected { background: rgba(217, 119, 6, 0.12); }
+.status-note strong { color: var(--text); }
+.copy-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.6rem 0 0; }
+.copy-btn { display: inline-flex; align-items: center; gap: 0.4rem; }
+.copy-btn svg { width: 13px; height: 13px; }
+.proof-absent { color: var(--text-2); font-size: 0.92rem; }
+.proof-absent strong { color: var(--text); }
+.overview-title { font-size: 1.3rem; font-weight: 800; margin-bottom: 0.15rem; }
+.overview-sub { color: var(--muted); font-size: 0.88rem; margin-bottom: 0.4rem; }
+
+/* ---------- App shell: drawer up to tablet width ---------- */
+/* The permanent sidebar compressed the content on tablets and on
+   phones in desktop-site mode (Zohaib's screenshot). Up to 1024px
+   the sidebar is an off-canvas drawer and content is full width;
+   above that the desktop sidebar stays. */
+@media (max-width: 1024px) {
+    .hamburger { display: block; }
+    .sidebar {
+        position: fixed; top: 56px; bottom: 0; left: 0; z-index: 300;
+        width: 250px; transform: translateX(-105%);
+        transition: transform 0.25s ease; box-shadow: 8px 0 30px rgba(0, 0, 0, 0.18);
+        border-right: 1px solid var(--border);
+    }
+    .sidebar.open { transform: translateX(0); }
+    .nav-scrim.open {
+        display: block; position: fixed; inset: 56px 0 0 0; z-index: 290;
+        background: rgba(0, 0, 0, 0.4);
+    }
+    .bottom-tabs { display: flex; }
+    .main-content { padding-bottom: 5.5rem; }
+    .ai-fab { bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)); right: 1rem; }
+}
+/* The FAB never sits under a phone's home indicator. */
+.ai-fab { bottom: calc(1.4rem + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 1024px) {
+    .ai-fab { bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)); }
 }

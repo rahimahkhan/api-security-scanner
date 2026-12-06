@@ -18,11 +18,12 @@ try {
    live in-progress rendering reads the exact same wording the server
    uses for the completed view, so the two can never drift apart. #}
 <script type="application/json" id="friendly-map">{{ friendly_map | default({}, true) | tojson }}</script>
-{# Same pattern for the verification steps (dashboard/verification_steps.py):
-   the live rendering substitutes the exact templates the server renders
-   the completed view from. The default() guard is load-bearing: tojson
-   raises on an Undefined, so a route that ever forgets to pass one of
-   these maps must degrade to an empty map, never a 500 (2026-12-06). #}
+{# The verification-steps table (dashboard/verification_steps.py) stays
+   embedded for API compatibility — the finding's verification view is
+   where the steps render now (2026-12-06 UX round). The default()
+   guard is load-bearing: tojson raises on an Undefined, so a route
+   that ever forgets to pass one of these maps must degrade to an
+   empty map, never a 500 (2026-12-06). #}
 <script type="application/json" id="verification-map">{{ verification_map | default({}, true) | tojson }}</script>
 {# Chart.js powers this page's severity/attack charts (via dashboard.js on
    DOMContentLoaded); loaded only here instead of on every app page. #}
@@ -192,63 +193,10 @@ try {
         var el = document.getElementById(id);
         if (el) { el.textContent = value; }
     }
-    // Verification steps: mirrors dashboard/verification_steps.py
-    // exactly — same embedded templates, same substitution rules, so
-    // a finding shows the same steps live and on the completed page.
-    var VMAP = {};
-    try { VMAP = JSON.parse(document.getElementById("verification-map").textContent) || {}; } catch (e) { VMAP = {}; }
-    function verifyRender(f, variant) {
-        var t = VMAP[f.attack_type] || VMAP._generic || null;
-        if (!t || !t[variant]) { return null; }
-        var url = String(f.url || "").trim() || "the page in this finding";
-        var method = String(f.method || "GET").toUpperCase() || "GET";
-        var param = String(f.parameter || "").trim();
-        var payload = String(f.request_payload || "").trim() || t.payload || "";
-        if (payload.length > 160) { payload = payload.slice(0, 157) + "..."; }
-        var proof = (f.proof_detail && typeof f.proof_detail === "object") ? f.proof_detail : {};
-        var evidence = String(proof.actual || proof.reason || "").trim();
-        if (evidence.length > 300) { evidence = evidence.slice(0, 297) + "..."; }
-        var origin = "the site";
-        try { origin = new URL(url).origin || origin; } catch (e) { /* keep fallback */ }
-        var subs = {
-            url: url, method: method,
-            param: param || "the tested parameter",
-            field: param ? "the '" + param + "' input field" : "the input field",
-            payload: payload, origin: origin
-        };
-        function sub(s) {
-            var out = String(s == null ? "" : s);
-            Object.keys(subs).forEach(function(k) {
-                out = out.split("{" + k + "}").join(subs[k]);
-            });
-            return out;
-        }
-        var block = t[variant];
-        var expected = sub(block.expected);
-        if (variant === "technical" && evidence) {
-            expected = "Evidence recorded by the scan: " + evidence;
-        }
-        return {
-            title: (VMAP._titles || {})[variant] || "",
-            note: t.observational ? ((VMAP._notes || {})[variant] || "") : "",
-            steps: (block.steps || []).map(sub),
-            expected: expected,
-            safe: sub(block.safe)
-        };
-    }
-    function verifyBlockHtml(f, variant) {
-        var v = verifyRender(f, variant);
-        if (!v) { return ""; }
-        var expLabel = variant === "simple" ? "You will see:" : "Expected:";
-        var safeLabel = variant === "simple" ? "If the site were safe:" : "Safe control:";
-        var items = v.steps.map(function(s) { return "<li>" + esc(s) + "</li>"; }).join("");
-        return '<div class="verify-block live-verify ' + (variant === "simple" ? "simple-only" : "tech-only") + '">' +
-            '<p class="verify-title">' + esc(v.title) + "</p>" +
-            (v.note ? '<p class="verify-note">' + esc(v.note) + "</p>" : "") +
-            '<ol class="verify-steps">' + items + "</ol>" +
-            '<p class="verify-line"><strong>' + expLabel + "</strong> " + esc(v.expected) + "</p>" +
-            '<p class="verify-line"><strong>' + safeLabel + "</strong> " + esc(v.safe) + "</p></div>";
-    }
+    // Live rows are compact like the completed list (2026-12-06 UX
+    // round): badge, name, short sentence, verdict — the full
+    // verification steps live on the finding's verification view,
+    // which the completed page links to per attack.
     var STATUS_RANK = { "Confirmed": 0, "Suspected": 1, "Informational": 2 };
     function updateLiveHeaders() {
         var total = seenList.length;
@@ -330,8 +278,7 @@ try {
             (meta ? '<span class="found-in-line">' + esc(meta) + "</span>" : "") +
             "</span>" +
             '<span class="' + verdictClass(a.status) + '">' + esc(verdictFor(a.status)) + "</span></div>";
-        a.row.innerHTML = tech + verifyBlockHtml(f, "technical")
-            + simple + verifyBlockHtml(f, "simple");
+        a.row.innerHTML = tech + simple;
         var cnt = a.row.querySelector(".live-attack-count");
         if (cnt) { cnt.textContent = a.count > 1 ? "×" + a.count + " probes" : ""; }
     }
@@ -431,19 +378,19 @@ try {
 
 <div class="summary-strip">
     <div class="summary-card">
-        <div class="k"><span class="label-full">Endpoints scanned</span><span class="label-short">Scanned</span></div>
+        <div class="k"><svg class="stat-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="7"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="3" y1="12" x2="7" y2="12"/><line x1="17" y1="12" x2="21" y2="12"/></svg><span class="label-full">Endpoints scanned</span><span class="label-short">Scanned</span></div>
         <div class="v">{{ total_endpoints }}</div>
     </div>
-    <div class="summary-card hide-phone">
-        <div class="k">Vulnerable</div>
+    <div class="summary-card">
+        <div class="k"><svg class="stat-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 7.7-7 9.2C8 18.7 5 15.6 5 11V6z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="15.5" x2="12" y2="15.6"/></svg><span class="label-full">Vulnerable</span><span class="label-short">Vulnerable</span></div>
         <div class="v">{{ scan_summary.vulnerable_endpoints }}</div>
     </div>
-    <div class="summary-card hide-phone">
-        <div class="k">Critical</div>
+    <div class="summary-card">
+        <div class="k"><svg class="stat-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4L2.8 20h18.4z"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12" y2="17.1"/></svg><span class="label-full">Critical</span><span class="label-short">Critical</span></div>
         <div class="v">{{ scan_summary.critical_endpoints }}</div>
     </div>
     <div class="summary-card">
-        <div class="k"><span class="label-full">Overall score</span><span class="label-short">Score</span></div>
+        <div class="k"><svg class="stat-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 15a8 8 0 1 1 16 0"/><line x1="12" y1="15" x2="15.5" y2="9.5"/></svg><span class="label-full">Overall score</span><span class="label-short">Score</span></div>
         <div class="v">{{ session_data.overall_risk_score }}<span class="unit" style="font-size:1rem; color:var(--muted);">/100</span></div>
     </div>
 </div>
@@ -461,7 +408,8 @@ try {
 <p class="text-muted mb-1 tech-only" style="font-size:0.82rem; letter-spacing:0.04em; font-weight:700;">ENDPOINTS (<span class="top-risks-count">{{ endpoint_groups|length }} SHOWN</span> · ONE CARD PER ENDPOINT · {{ group_summary.attack_count }} ATTACKS · {{ group_summary.finding_count }} FINDINGS)</p>
 <div class="top-risks-grid endpoint-list">
     {% for g in endpoint_groups %}
-    <div class="card risk-card endpoint-card" data-status="{{ g.finding_status }}">
+    {% set card_id = "ep-" ~ loop.index %}
+    <div class="card risk-card endpoint-card" id="{{ card_id }}" data-status="{{ g.finding_status }}">
         {% if loop.first %}<span class="start-here-badge">Start here</span>{% endif %}
         <div class="risk-card-head">
             <span class="badge {{ g.severity|lower }}">{{ g.severity }}</span>
@@ -476,110 +424,39 @@ try {
             {% if g.parameters %}<span>Parameters: {% for p in g.parameters %}<code class="param-chip">{{ p }}</code> {% endfor %}</span>{% endif %}
         </div>
         {% if g.example_urls %}<p class="endpoint-example">e.g. <code>{{ g.example_urls[0] }}</code>{% if g.example_urls|length > 1 %} <span class="text-muted">(+{{ g.example_urls|length - 1 }} more variant{{ "s" if g.example_urls|length > 2 }})</span>{% endif %}</p>{% endif %}
-        {% if g.fix_first %}<p class="fix-first"><strong>Fix first:</strong> {{ g.fix_first }}</p>{% endif %}
+        {# Compact list (2026-12-06 UX round): no fix text, no
+           verification steps and no instances in the list — one row
+           per attack, and everything detailed lives on the finding's
+           verification view (finding_detail). #}
         <div class="attack-list">
             {% for v in g.vulns %}
-            <details class="attack-block tech-only" {% if loop.first %}open{% endif %}>
-                <summary class="attack-summary">
-                    <span class="badge {{ v.severity|lower }}">{{ v.severity }}</span>
-                    <strong>{{ v.attack_type }}</strong>
+            <div class="finding-row tech-only">
+                <span class="badge {{ v.severity|lower }}">{{ v.severity }}</span>
+                <span class="row-main">
+                    <span class="row-title"><strong>{{ v.attack_type }}</strong>
                     {% if v.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
                     {% elif v.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
-                    {% else %}<span class="status-info">i Informational</span>{% endif %}
-                    <span class="layer-mini" title="Per-layer points of the strongest finding for this attack">L1 {{ (v.signature_score or 0)|round(1) }} · L2 {{ (v.ml_score or 0)|round(1) }} · L3 {{ (v.lstm_score or 0)|round(1) }}</span>
+                    {% else %}<span class="status-info">i Informational</span>{% endif %}</span>
+                    <span class="row-meta">L1 {{ (v.signature_score or 0)|round(1) }} · L2 {{ (v.ml_score or 0)|round(1) }} · L3 {{ (v.lstm_score or 0)|round(1) }}{% if v.instances and v.instances[0].parameter %} · via <code>{{ v.instances[0].parameter }}</code>{% endif %}{% if v.finding_count and v.finding_count > 1 %} · {{ v.finding_count }} findings{% endif %}</span>
+                </span>
+                <span class="row-side">
                     <span class="risk-score-line">{{ v.risk_score|round(1) }}</span>
-                </summary>
-                <div class="attack-body">
-                    {% if v.recommendation %}<p class="attack-fix"><strong>Fix:</strong> {{ v.recommendation }}</p>{% endif %}
-                    {% if v.top_finding_id %}
-                    <div class="ai-solution">
-                        <button class="btn btn-outline btn-sm ai-solution-btn" type="button" data-finding-id="{{ v.top_finding_id }}">Get AI solution</button>
-                        <div class="ai-solution-output" hidden></div>
-                    </div>
-                    {% endif %}
-                    {% for inst in v.instances %}
-                    <div class="instance-row">
-                        <div class="instance-head">
-                            <span>Parameter <code class="param-chip">{{ inst.parameter or "—" }}</code></span>
-                            {% if inst.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
-                            {% elif inst.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
-                            {% else %}<span class="status-info">i Informational</span>{% endif %}
-                            <span class="layer-mini">L1 {{ (inst.signature_score or 0)|round(1) }} · L2 {{ (inst.ml_score or 0)|round(1) }} · L3 {{ (inst.lstm_score or 0)|round(1) }}</span>
-                            {% if inst.response_status %}<span class="layer-mini">HTTP {{ inst.response_status }}</span>{% endif %}
-                            {% if inst.count > 1 %}<span class="layer-mini">seen in {{ inst.count }} probes</span>{% endif %}
-                            <span class="risk-score-line">{{ inst.risk_score|round(1) }}</span>
-                        </div>
-                        {% if inst.evidence %}<p class="instance-evidence">{{ inst.evidence }}</p>{% endif %}
-                        {% if inst.payload %}<p class="instance-payload">Payload: <code>{{ inst.payload }}</code></p>{% endif %}
-                    </div>
-                    {% endfor %}
-                    {% if v.verify_technical %}
-                    <div class="verify-block">
-                        <p class="verify-title">Reproduction</p>
-                        {% if v.verify_technical.note %}<p class="verify-note">{{ v.verify_technical.note }}</p>{% endif %}
-                        <ol class="verify-steps">
-                            {% for step in v.verify_technical.steps %}<li>{{ step }}</li>{% endfor %}
-                        </ol>
-                        <p class="verify-line"><strong>Expected:</strong> {{ v.verify_technical.expected }}</p>
-                        <p class="verify-line"><strong>Safe control:</strong> {{ v.verify_technical.safe }}</p>
-                    </div>
-                    {% endif %}
-                    {% if v.top_finding_id %}<p class="attack-detail-link"><a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Full detail: {{ v.attack_type }}</a></p>{% endif %}
-                </div>
-            </details>
-            <div class="attack-block simple-attack simple-only">
-                <div class="simple-attack-head">
-                    <span class="badge {{ v.severity|lower }}">{{ v.severity }}</span>
-                    <span class="simple-attack-title">
-                        <strong>{{ v.friendly_title }}</strong>
-                        <span class="tech-name">{{ v.proper_name }}</span>
-                    </span>
+                    {% if v.top_finding_id %}<a class="btn-sm verify-cta" data-card="{{ card_id }}" href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}">Verify / Reproduce</a>{% endif %}
+                </span>
+            </div>
+            <div class="finding-row simple-only">
+                <span class="badge {{ v.severity|lower }}">{{ v.severity }}</span>
+                <span class="row-main">
+                    <span class="row-title"><strong>{{ v.friendly_title }}</strong><span class="tech-name">{{ v.proper_name }}</span>
                     {% if v.finding_status == "Confirmed" %}<span class="status-confirmed">✓ {{ v.verdict_label }}</span>
                     {% elif v.finding_status == "Suspected" %}<span class="status-suspected">! {{ v.verdict_label }}</span>
-                    {% else %}<span class="status-info">i {{ v.verdict_label }}</span>{% endif %}
-                </div>
-                <p class="plain-sentence">{{ v.plain_sentence }}</p>
-                {% if v.found_in_text or v.tested_text %}<p class="found-in">{{ v.found_in_text }}{% if v.found_in_text and v.tested_text %} · {% endif %}{{ v.tested_text }}</p>{% endif %}
-                {% if v.verify_simple %}
-                <div class="verify-block">
-                    <p class="verify-title">Verify it yourself</p>
-                    {% if v.verify_simple.note %}<p class="verify-note">{{ v.verify_simple.note }}</p>{% endif %}
-                    <ol class="verify-steps">
-                        {% for step in v.verify_simple.steps %}<li>{{ step }}</li>{% endfor %}
-                    </ol>
-                    <p class="verify-line"><strong>You will see:</strong> {{ v.verify_simple.expected }}</p>
-                    <p class="verify-line"><strong>If the site were safe:</strong> {{ v.verify_simple.safe }}</p>
-                </div>
-                {% endif %}
-                {% if v.recommendation %}<p class="attack-fix"><strong>Fix:</strong> {{ v.recommendation }}</p>{% endif %}
-                {% if v.top_finding_id %}
-                <div class="ai-solution">
-                    <button class="btn btn-outline btn-sm ai-solution-btn" type="button" data-finding-id="{{ v.top_finding_id }}">Get AI solution</button>
-                    <div class="ai-solution-output" hidden></div>
-                </div>
-                {% endif %}
-                <details class="tech-details">
-                    <summary>Technical details</summary>
-                    <div class="attack-body">
-                        {% for inst in v.instances %}
-                        <div class="instance-row">
-                            <div class="instance-head">
-                                <span>Parameter <code class="param-chip">{{ inst.parameter or "—" }}</code></span>
-                                {% if inst.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
-                                {% elif inst.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
-                                {% else %}<span class="status-info">i Informational</span>{% endif %}
-                                <span class="layer-mini">L1 {{ (inst.signature_score or 0)|round(1) }} · L2 {{ (inst.ml_score or 0)|round(1) }} · L3 {{ (inst.lstm_score or 0)|round(1) }}</span>
-                                {% if inst.response_status %}<span class="layer-mini">HTTP {{ inst.response_status }}</span>{% endif %}
-                                {% if inst.count > 1 %}<span class="layer-mini">seen in {{ inst.count }} probes</span>{% endif %}
-                                <span class="risk-score-line">{{ inst.risk_score|round(1) }}</span>
-                            </div>
-                            {% if inst.evidence %}<p class="instance-evidence">{{ inst.evidence }}</p>{% endif %}
-                            {% if inst.payload %}<p class="instance-payload">Payload: <code>{{ inst.payload }}</code></p>{% endif %}
-                        </div>
-                        {% endfor %}
-                        {% if v.top_finding_id %}<p class="attack-detail-link"><a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Full detail: {{ v.attack_type }}</a></p>{% endif %}
-                    </div>
-                </details>
+                    {% else %}<span class="status-info">i {{ v.verdict_label }}</span>{% endif %}</span>
+                    <span class="row-desc">{{ v.plain_sentence }}</span>
+                    {% if v.found_in_text or v.tested_text %}<span class="row-meta">{{ v.found_in_text }}{% if v.found_in_text and v.tested_text %} · {% endif %}{{ v.tested_text }}</span>{% endif %}
+                </span>
+                <span class="row-side">
+                    {% if v.top_finding_id %}<a class="btn-sm verify-cta" data-card="{{ card_id }}" href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}">Verify yourself</a>{% endif %}
+                </span>
             </div>
             {% endfor %}
         </div>
@@ -617,6 +494,51 @@ try {
         });
     });
     paint();
+})();
+</script>
+<script>
+/* List-context restore (2026-12-06 UX round): clicking a finding's
+   Verify action saves the active filter + scroll position + card;
+   coming Back to Results from the verification view restores them,
+   so the user lands where they left off. Runs on window load so the
+   shared dashboard.js filter wiring is already attached. */
+(function() {
+    var sessionId = {{ session_data.id | tojson }};
+    var KEY = "xploiter-results-ctx-" + sessionId;
+    document.querySelectorAll(".verify-cta").forEach(function(a) {
+        a.addEventListener("click", function() {
+            try {
+                var active = document.querySelector(".filter-tab.active");
+                sessionStorage.setItem(KEY, JSON.stringify({
+                    y: window.scrollY || 0,
+                    filter: active ? active.getAttribute("data-filter") : "all",
+                    card: a.getAttribute("data-card") || ""
+                }));
+            } catch (e) { /* storage unavailable: plain navigation */ }
+        });
+    });
+    window.addEventListener("load", function() {
+        var raw = null;
+        try {
+            raw = sessionStorage.getItem(KEY);
+            if (raw) { sessionStorage.removeItem(KEY); }
+        } catch (e) { /* ignore */ }
+        if (!raw) { return; }
+        var ctx = null;
+        try { ctx = JSON.parse(raw); } catch (e) { return; }
+        if (!ctx) { return; }
+        if (ctx.filter && ctx.filter !== "all") {
+            var tab = document.querySelector('.filter-tab[data-filter="' + ctx.filter + '"]');
+            if (tab) { tab.click(); }
+        }
+        var target = ctx.card ? document.getElementById(ctx.card) : null;
+        if (target) {
+            target.scrollIntoView({ block: "center" });
+            target.classList.add("return-flash");
+        } else if (ctx.y) {
+            window.scrollTo(0, ctx.y);
+        }
+    });
 })();
 </script>
 <script src="{{ url_for('static', filename='js/ai-solution.js') }}" defer></script>

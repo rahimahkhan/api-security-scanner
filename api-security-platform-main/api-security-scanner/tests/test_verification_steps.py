@@ -16,13 +16,21 @@ variants. This file pins:
   canonical probe payloads fill the gap, passive findings say they
   are observational, unknown types fall back generically, and no
   rendered block ever leaks a "{placeholder}";
-- the rendered pages — the completed results page carries both
-  blocks with the finding's own URL/payload substituted, the live
-  view gets the same templates as an embedded JSON map plus the
-  payload field on the polled API, the finding detail page shows
-  the block, and the HTML/PDF exports carry the reproduction block;
-- the auth backdrop — login/signup keep their forms and the blurred
-  homepage backdrop is pure CSS (no iframe, no image asset).
+- the rendered pages — the finding detail page (the dedicated
+  verification view) shows both blocks with the finding's own
+  URL/payload substituted, the live view gets the same templates as
+  an embedded JSON map plus the payload field on the polled API,
+  and the HTML/PDF exports carry the reproduction block;
+- the results list is COMPACT (2026-12-06 UX round, Zohaib's order):
+  no verification steps, fix text or payloads render in the list —
+  each attack is one collapsed row linking to its verification
+  view. (PR #18 originally pinned the blocks inline on the results
+  page; with 60+ findings the page became endless, so the contract
+  changed and this file now pins the compact one.);
+- the auth backdrop — login/signup keep their forms; the backdrop
+  is a blurred, dimmed static snapshot of the real homepage
+  (2026-12-06 UX round: Zohaib ordered the login page to look like
+  the homepage behind the card — still no iframe of the live site).
 """
 import ast
 import json
@@ -285,37 +293,50 @@ def _seed_session(user, status="complete"):
     return s, f1
 
 
-def test_results_page_carries_verification_blocks():
+def test_results_page_is_compact_and_links_to_verification_view():
+    """Compact contract (2026-12-06 UX round): the results list shows
+    one collapsed row per attack — badge, name, status, short text
+    and a Verify action. The full verification steps, the finding's
+    payload and the fix text live ONLY on the finding's verification
+    view. (This replaces the PR #18 inline-blocks contract.)"""
     user = _make_user()
     try:
-        s, _f1 = _seed_session(user)
+        s, f1 = _seed_session(user)
         client = _app(auth=True).test_client()
         _login(client, user)
         html = client.get(f"/results/{s.id}").get_data(as_text=True)
         html = html.replace("&#39;", "'")
 
-        # Both blocks, both titles.
-        assert "Verify it yourself" in html
-        assert "Reproduction" in html
-        # Substituted from the finding's own record: URL + payload +
-        # stored evidence in the Technical block.
-        assert "Open this page: http://vs.test/posts/1" in html
-        assert "1' OR '1'='1" in html
-        assert ("Evidence recorded by the scan: "
-                "Response returned all 42 rows") in html
-        assert "You will see:" in html
-        assert "If the site were safe:" in html
-        assert "Safe control:" in html
-        # No template placeholder ever leaks into the RENDERED blocks
-        # (the embedded JSON maps legitimately carry the raw
-        # templates, so strip both embeds before checking).
+        # The embedded JSON maps legitimately carry the raw
+        # templates — strip both embeds before judging what the
+        # LIST renders.
         rendered = re.sub(
             r'<script type="application/json" id="(friendly|verification)-map">'
             r".*?</script>", "", html, flags=re.S)
+
+        # Compact rows with a Verify action per attack, linking to
+        # the finding's dedicated verification view.
+        assert "finding-row" in rendered
+        assert "Verify / Reproduce" in rendered
+        assert "Verify yourself" in rendered
+        assert f'href="/finding/{f1.id}"' in rendered
+
+        # NOT in the list any more: the steps, their titles, the
+        # finding's payload, the recorded evidence and the fix line.
+        assert "Verify it yourself" not in rendered
+        assert "Reproduction" not in rendered
+        assert "verify-steps" not in rendered
+        assert "verifyBlockHtml" not in rendered
+        assert "Open this page: http://vs.test/posts/1" not in rendered
+        assert "1' OR '1'='1" not in rendered
+        assert "Response returned all 42 rows" not in rendered
+        assert "Fix first:" not in rendered
+        # No template placeholder ever leaks into the rendered list.
         for token in ("{url}", "{payload}", "{param}", "{field}", "{method}"):
             assert token not in rendered
 
-        # The live view's embedded template table matches the source.
+        # The embedded template table is still shipped and matches
+        # the source (the verification view's contract data).
         m = re.search(
             r'<script type="application/json" id="verification-map">(.*?)</script>',
             html, re.S)
@@ -323,8 +344,6 @@ def test_results_page_carries_verification_blocks():
         table = json.loads(m.group(1))
         assert set(VERIFICATION) <= set(table)
         assert table["_titles"]["simple"] == "Verify it yourself"
-        # The live JS renders the blocks from the polled findings.
-        assert "verifyBlockHtml" in html
     finally:
         _cleanup_user(user)
 
@@ -430,16 +449,19 @@ def test_pdf_export_carries_reproduction_block(tmp_path):
 
 # --- auth backdrop ---------------------------------------------------------------
 
-def test_auth_pages_render_and_backdrop_is_pure_css():
+def test_auth_pages_render_with_homepage_snapshot_backdrop():
+    """Backdrop contract (2026-12-06 UX round): Zohaib ordered the
+    login page to BE the homepage behind the card — a blurred,
+    dimmed static snapshot of the real homepage as a CSS background
+    image. Still never an iframe of the live site. (PR #18's
+    pure-CSS gradient backdrop is superseded by this order.)"""
     client = _app(auth=True).test_client()
     for path, template in (("/login", "login.html"),
                            ("/signup", "signup.html")):
         html = client.get(path).get_data(as_text=True)
         assert 'class="auth-page"' in html
         assert 'class="auth-card"' in html
-        # The backdrop is CSS-only: no iframe, no backdrop image asset.
         assert "<iframe" not in html
-        assert "auth-backdrop" not in html
         # Forms and auth behaviour are untouched (the form itself
         # only renders when Firebase is configured, so pin it at the
         # template source).
@@ -449,6 +471,10 @@ def test_auth_pages_render_and_backdrop_is_pure_css():
     css = (ROOT / "dashboard" / "static" / "css" / "style.css").read_text()
     assert ".auth-page::before" in css
     assert ".auth-page::after" in css
-    assert "blur(26px)" in css
+    # The backdrop layer is the homepage snapshot, blurred + dimmed.
+    assert "home-backdrop.jpg" in css
+    assert "blur(" in css
+    asset = ROOT / "dashboard" / "static" / "img" / "home-backdrop.jpg"
+    assert asset.exists() and asset.stat().st_size < 200_000
     # The card stays the opaque white surface it always was.
     assert ".auth-card {\n    background: #fff;" in css

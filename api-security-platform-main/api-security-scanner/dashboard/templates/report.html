@@ -1,44 +1,57 @@
 {% extends "base_app.html" %}
 
-{% block title %}Finding #{{ finding.id if finding else 'N/A' }} — Xploiter{% endblock %}
+{% block title %}{% if finding %}Verify: {{ proper_name or finding.attack_type }}{% else %}Finding{% endif %} — Xploiter{% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <h1>Finding #{{ finding.id if finding else 'N/A' }}</h1>
-    <p>Target endpoint: <code>{{ finding.endpoint.url if finding and finding.endpoint else 'N/A' }}</code></p>
-</div>
-
 {% if finding %}
+{# Dedicated verification view (2026-12-06 UX round): the results list
+   links here per finding. Overview → verification instructions →
+   proof & evidence → remediation → technical details. Nothing here
+   executes anything: the user performs every step by hand. #}
+<nav class="verify-nav" aria-label="Finding navigation">
+    {% if session_id %}<a class="btn-sm" href="{{ url_for('dashboard.results', session_id=session_id) }}">&larr; Back to Results</a>
+    {% else %}<a class="btn-sm" href="{{ url_for('dashboard.history') }}">&larr; Back to Scan History</a>{% endif %}
+    <span class="spacer"></span>
+    {% if prev_finding_id %}<a class="btn-sm" href="{{ url_for('dashboard.finding_detail', finding_id=prev_finding_id) }}">&larr; Previous finding</a>{% endif %}
+    {% if next_finding_id %}<a class="btn-sm" href="{{ url_for('dashboard.finding_detail', finding_id=next_finding_id) }}">Next finding &rarr;</a>{% endif %}
+</nav>
+
 <div class="card mb-2">
-    <h3>Vulnerability summary</h3>
-    <dl class="kv">
-        <dt>Attack category</dt><dd>{{ finding.attack_type }}</dd>
-        <dt>Severity</dt><dd><span class="badge {{ finding.severity|lower }}">{{ finding.severity }}</span></dd>
-        <dt>Confidence</dt><dd>{{ finding.finding_status }}</dd>
-        <dt>Risk score</dt><dd>{{ finding.risk_score }} / 100</dd>
+    <div class="overview-title">{{ friendly_title or finding.attack_type }}</div>
+    <p class="overview-sub">{{ proper_name or finding.attack_type }} · Finding #{{ finding.id }}</p>
+    <div class="risk-card-head" style="margin-bottom:0.2rem;">
+        <span class="badge {{ finding.severity|lower }}">{{ finding.severity }}</span>
+        {% if finding.finding_status == "Confirmed" %}<span class="status-confirmed">✓ Confirmed</span>
+        {% elif finding.finding_status == "Suspected" %}<span class="status-suspected">! Suspected</span>
+        {% else %}<span class="status-info">i Informational</span>{% endif %}
+        <span class="risk-score-line">{{ finding.risk_score }} / 100</span>
+    </div>
+    {% if plain_sentence %}<p style="font-size:0.95rem; color:var(--text-2);">{{ plain_sentence }}</p>{% endif %}
+    {% if finding.finding_status == "Confirmed" %}
+    <p class="status-note confirmed"><strong>Confirmed — proven.</strong> The scan verified this issue and stored a proof record (see Proof &amp; evidence below). It is not a guess.</p>
+    {% elif finding.finding_status == "Suspected" %}
+    <p class="status-note suspected"><strong>Suspected — NOT verified.</strong> The scan saw suspicious signals on this endpoint but could not prove the issue. Do not treat it as a confirmed vulnerability — work through the verification steps below on your own site to establish whether it is real.</p>
+    {% else %}
+    <p class="status-note"><strong>Informational.</strong> An observation from the scan, not a demonstrated vulnerability. The steps below show what was noticed and how to check it.</p>
+    {% endif %}
+    <dl class="kv mt-2">
+        <dt>Endpoint</dt><dd><code>{{ finding.endpoint.method if finding.endpoint else 'GET' }} {{ finding.endpoint.url if finding.endpoint else 'N/A' }}</code></dd>
+        <dt>Parameter</dt><dd>{% if finding.parameter %}<code>{{ finding.parameter }}</code>{% else %}—{% endif %}</dd>
+        <dt>Attack category</dt><dd>{{ proper_name or finding.attack_type }}</dd>
         <dt>Triggered rule</dt><dd><code>{{ finding.signature_triggered or 'N/A' }}</code></dd>
     </dl>
+    <div class="copy-row">
+        {% if finding.endpoint %}<button type="button" class="btn-sm copy-btn" data-copy="{{ finding.endpoint.url }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy endpoint</button>{% endif %}
+        {% if test_input %}<button type="button" class="btn-sm copy-btn" data-copy="{{ test_input }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy test input</button>{% endif %}
+    </div>
 </div>
-
-{% if proof_detail %}
-<div class="card mb-2">
-    <h3>Proof viewer</h3>
-    <dl class="kv">
-        <dt>Baseline</dt><dd>{{ proof_detail.baseline or 'No baseline recorded' }}</dd>
-        <dt>Test</dt><dd><code>{{ proof_detail.test.method }} {{ proof_detail.test.endpoint }}</code>{% if proof_detail.test.payload %}<br><code>{{ proof_detail.test.payload }}</code>{% endif %}</dd>
-        <dt>Control</dt><dd>{% if proof_detail.control %}{{ proof_detail.control.type }}{% if proof_detail.control.repeat %} — {{ proof_detail.control.repeat }}{% endif %}{% if proof_detail.control.control %} — {{ proof_detail.control.control }}{% endif %}{% if proof_detail.control.reproduced_delay_s is defined %} — reproduced delay {{ proof_detail.control.reproduced_delay_s }}s{% endif %}{% else %}No separate control step for this category; proof is baseline-relative evidence.{% endif %}</dd>
-        <dt>Expected</dt><dd>{{ proof_detail.expected }}</dd>
-        <dt>Actual</dt><dd>{{ proof_detail.actual }}</dd>
-        <dt>Confidence</dt><dd>{{ proof_detail.confidence }}</dd>
-        <dt>Reason</dt><dd>{{ proof_detail.reason }}</dd>
-    </dl>
-</div>
-{% endif %}
 
 {% if verify_simple %}
 <div class="card mb-2">
-    <h3>Verify it yourself</h3>
+    <h3>Verification instructions</h3>
+    <p class="text-muted" style="font-size:0.88rem;">Use only a target and test account you are authorized to test. Prefer staging where possible. Nothing here runs automatically — you perform each step yourself.</p>
     <div class="verify-block verify-block-flat">
+        <p class="verify-title">Verify it yourself</p>
         {% if verify_simple.note %}<p class="verify-note">{{ verify_simple.note }}</p>{% endif %}
         <ol class="verify-steps">
             {% for step in verify_simple.steps %}<li>{{ step }}</li>{% endfor %}
@@ -63,34 +76,24 @@
 {% endif %}
 
 <div class="card mb-2">
-    <h3>Steps to verify manually</h3>
-    <p class="text-muted">Use only a target and test account you are authorized to test. Prefer staging where possible.</p>
-    <ol>{% for step in manual_steps %}<li>{{ step }}</li>{% endfor %}</ol>
-</div>
-
-<div class="card mb-2">
-    <h3>Score breakdown</h3>
-    <p class="text-muted" style="font-size:0.82rem;">Real per-layer points recorded for this finding — never derived from the total score.</p>
-    {% set sig_pts = (finding.signature_score or 0.0) | round(2) %}
-    {% set ml_pts = (finding.ml_score or 0.0) | round(2) %}
-    {% set body_pts = (finding.lstm_score or 0.0) | round(2) %}
-    <div class="layer-rows">
-        <div class="layer-row">
-            <span class="layer-name">Layer 1 · Signature rules</span>
-            <span class="layer-bar"><span class="layer-fill layer-fill-sig" style="width: {{ [sig_pts / 40 * 100, 100] | min }}%"></span></span>
-            <span class="layer-pts">{{ sig_pts }} / 40 pts</span>
-        </div>
-        <div class="layer-row">
-            <span class="layer-name">Layer 2 · ML anomaly (Isolation Forest + ranker)</span>
-            <span class="layer-bar"><span class="layer-fill layer-fill-ml" style="width: {{ [ml_pts / 25 * 100, 100] | min }}%"></span></span>
-            <span class="layer-pts">{{ ml_pts }} / 25 pts</span>
-        </div>
-        <div class="layer-row">
-            <span class="layer-name">Layer 3 · Response Body Model (ML)</span>
-            <span class="layer-bar"><span class="layer-fill layer-fill-body" style="width: {{ [body_pts / 15 * 100, 100] | min }}%"></span></span>
-            <span class="layer-pts">{{ body_pts }} / 15 pts</span>
-        </div>
-    </div>
+    <h3>Proof &amp; evidence</h3>
+    {% if proof_detail %}
+    <dl class="kv">
+        <dt>Baseline</dt><dd>{{ proof_detail.baseline or 'No baseline recorded' }}</dd>
+        <dt>Test</dt><dd><code>{{ proof_detail.test.method }} {{ proof_detail.test.endpoint }}</code>{% if proof_detail.test.payload %}<br><code>{{ proof_detail.test.payload }}</code>{% endif %}</dd>
+        <dt>Control</dt><dd>{% if proof_detail.control %}{{ proof_detail.control.type }}{% if proof_detail.control.repeat %} — {{ proof_detail.control.repeat }}{% endif %}{% if proof_detail.control.control %} — {{ proof_detail.control.control }}{% endif %}{% if proof_detail.control.reproduced_delay_s is defined %} — reproduced delay {{ proof_detail.control.reproduced_delay_s }}s{% endif %}{% else %}No separate control step for this category; proof is baseline-relative evidence.{% endif %}</dd>
+        <dt>Expected</dt><dd>{{ proof_detail.expected }}</dd>
+        <dt>Actual</dt><dd>{{ proof_detail.actual }}</dd>
+        <dt>Confidence</dt><dd>{{ proof_detail.confidence }}</dd>
+        <dt>Reason</dt><dd>{{ proof_detail.reason }}</dd>
+    </dl>
+    {% elif finding.finding_status == "Suspected" %}
+    <p class="proof-absent"><strong>No proof record.</strong> The scanner observed suspicious signals on this endpoint but could not prove the issue — that is exactly why this finding is Suspected, not Confirmed. The verification steps above are how you establish whether it is real.</p>
+    {% elif finding.finding_status == "Confirmed" %}
+    <p class="proof-absent"><strong>No stored proof record.</strong> This finding predates structured proof records, so its baseline/test evidence was not kept. Re-scan the target to generate a fresh proof record.</p>
+    {% else %}
+    <p class="proof-absent"><strong>No proof record.</strong> This finding is an observation from the scan (for example a response pattern or a missing header), not a demonstrated vulnerability, so there is no baseline/test proof to show.</p>
+    {% endif %}
 </div>
 
 <div class="card mb-2">
@@ -104,16 +107,72 @@
 </div>
 
 <div class="card">
-    <h3>Request &amp; response</h3>
-    <dl class="kv mb-1">
-        <dt>Response status</dt><dd>{{ finding.response_status }}</dd>
-        <dt>Response size</dt><dd>{{ finding.response_size }} bytes</dd>
-        <dt>Response time</dt><dd>{{ finding.response_time }}s</dd>
-    </dl>
+    <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="attack-body">
+            <h3>Steps to verify manually</h3>
+            <ol class="verify-steps">{% for step in manual_steps %}<li>{{ step }}</li>{% endfor %}</ol>
+
+            <h3 class="mt-2">Score breakdown</h3>
+            <p class="text-muted" style="font-size:0.82rem;">Real per-layer points recorded for this finding — never derived from the total score.</p>
+            {% set sig_pts = (finding.signature_score or 0.0) | round(2) %}
+            {% set ml_pts = (finding.ml_score or 0.0) | round(2) %}
+            {% set body_pts = (finding.lstm_score or 0.0) | round(2) %}
+            <div class="layer-rows">
+                <div class="layer-row">
+                    <span class="layer-name">Layer 1 · Signature rules</span>
+                    <span class="layer-bar"><span class="layer-fill layer-fill-sig" style="width: {{ [sig_pts / 40 * 100, 100] | min }}%"></span></span>
+                    <span class="layer-pts">{{ sig_pts }} / 40 pts</span>
+                </div>
+                <div class="layer-row">
+                    <span class="layer-name">Layer 2 · ML anomaly (Isolation Forest + ranker)</span>
+                    <span class="layer-bar"><span class="layer-fill layer-fill-ml" style="width: {{ [ml_pts / 25 * 100, 100] | min }}%"></span></span>
+                    <span class="layer-pts">{{ ml_pts }} / 25 pts</span>
+                </div>
+                <div class="layer-row">
+                    <span class="layer-name">Layer 3 · Response Body Model (ML)</span>
+                    <span class="layer-bar"><span class="layer-fill layer-fill-body" style="width: {{ [body_pts / 15 * 100, 100] | min }}%"></span></span>
+                    <span class="layer-pts">{{ body_pts }} / 15 pts</span>
+                </div>
+            </div>
+
+            <h3 class="mt-2">Request &amp; response</h3>
+            <dl class="kv mb-1">
+                <dt>Response status</dt><dd>{{ finding.response_status }}</dd>
+                <dt>Response size</dt><dd>{{ finding.response_size }} bytes</dd>
+                <dt>Response time</dt><dd>{{ finding.response_time }}s</dd>
+            </dl>
+        </div>
+    </details>
 </div>
 {% else %}
 <div class="card"><h3>No finding yet</h3><p>Run a scan first — the most serious finding will open here with its proof, manual verification steps and fix guidance.</p>
 <p><a class="btn btn-primary" href="{{ url_for('dashboard.new_scan') }}">Start a scan</a></p></div>
 {% endif %}
+<script>
+/* Copy buttons on the verification view: endpoint + test input. */
+document.querySelectorAll(".copy-btn").forEach(function(btn) {
+    btn.setAttribute("data-label", btn.textContent.trim());
+    btn.addEventListener("click", function() {
+        var text = btn.getAttribute("data-copy") || "";
+        function done() {
+            btn.textContent = "Copied ✓";
+            setTimeout(function() { btn.textContent = btn.getAttribute("data-label"); }, 1400);
+        }
+        function fallback() {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed"; ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); done(); } catch (e) { /* clipboard unavailable */ }
+            ta.remove();
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, fallback);
+        } else { fallback(); }
+    });
+});
+</script>
 <script src="{{ url_for('static', filename='js/ai-solution.js') }}" defer></script>
 {% endblock %}
