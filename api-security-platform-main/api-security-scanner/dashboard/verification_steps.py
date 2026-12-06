@@ -1127,6 +1127,87 @@ _GENERIC["simple_query"] = _qs(
 _PLACEHOLDERS = ("url", "method", "param", "field", "payload", "origin",
                  "payload_url", "normal_url")
 
+# Family coherence (accuracy round, 2026-12-06): the steps must never
+# show one attack family's payload inside another family's
+# instructions. A stored payload CAN be cross-family — the signature
+# layer's response sweep attributes a finding to the family the
+# RESPONSE evidenced, while the probe that was sent may belong to
+# another family (the by-color finding page showed the XSS string
+# <script>alert(1)</script> inside SQL-injection steps, under SQLi
+# proof text). When the stored payload matches a different family's
+# syntax and not its own family's, the steps fall back to the type's
+# canonical payload. The finding record itself is untouched — this
+# governs only what the verification instructions tell the user to
+# send. The syntax sets mirror detection/signature.py REGEX_RULES for
+# the families whose payloads are syntactically distinctive.
+_FAMILY_SYNTAX = {
+    "SQL_Injection": [
+        r"(?i)(\b(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|EXEC|UNION|HAVING)\b)",
+        r"(?i)('|\"|;|\bOR\b|\bAND\b)\s*1\s*=\s*1",
+        r"(?i)(?:'|\")\s*(?:OR|AND)\s*(?:'|\")?\s*\d+\s*(?:'|\")?\s*=\s*(?:'|\")?\s*\d+",
+        r"(?i)\bSLEEP\s*\(\s*\d+\s*\)",
+        r"(?i)\bBENCHMARK\s*\(",
+    ],
+    "XSS": [
+        r"(?i)<script[^>]*>.*?</script>",
+        r"(?i)javascript\s*:",
+        r"(?i)onerror\s*=",
+        r"(?i)onload\s*=",
+        r"(?i)<iframe[^>]*>",
+    ],
+    "Command_Injection": [
+        r";\s*(cat|ls|whoami|id|pwd|uname|netstat)\b",
+        r"\|\s*(cat|ls|whoami|id|pwd|uname)\b",
+        r"`.*`",
+        r"\$\(.*\)",
+    ],
+    "Local_File_Inclusion": [
+        r"(?i)(?:\.\./){2,}[^\s]+",
+        r"(?i)(?:php|file|data)://",
+    ],
+    "XXE": [
+        r"(?is)<!DOCTYPE[^>]+(?:<!ENTITY|SYSTEM)",
+        r"(?i)file:///[A-Za-z0-9_./-]+",
+    ],
+    "Open_Redirect": [
+        r"(?i)(?:https?://|//)[^\s]+",
+    ],
+}
+
+
+def _attack_family(attack):
+    attack = attack or ""
+    if attack.startswith("SQL_Injection"):
+        return "SQL_Injection"
+    if attack in ("XSS", "Cross_Site_Scripting"):
+        return "XSS"
+    if attack.startswith("Command_Injection"):
+        return "Command_Injection"
+    if attack == "Local_File_Inclusion":
+        return "Local_File_Inclusion"
+    if attack == "XXE":
+        return "XXE"
+    if attack == "Open_Redirect":
+        return "Open_Redirect"
+    return None
+
+
+def _payload_family_mismatch(attack, payload):
+    """True when the stored payload speaks another family's syntax
+    and not its own family's — the by-color incoherence."""
+    import re as _re
+    own = _attack_family(attack)
+    if own is None or not payload:
+        return False
+
+    def _matches(family):
+        return any(_re.search(rule, payload)
+                   for rule in _FAMILY_SYNTAX[family])
+
+    if _matches(own):
+        return False
+    return any(_matches(fam) for fam in _FAMILY_SYNTAX if fam != own)
+
 
 def _param_location(finding, method, param):
     """Where the finding's parameter actually travels.
@@ -1292,6 +1373,11 @@ def verification_for(finding):
         finding.get("payload") or finding.get("request_payload") or ""
     ).strip()
     payload = stored_payload or template.get("payload") or ""
+    if stored_payload and _payload_family_mismatch(attack, stored_payload):
+        # Cross-family stored payload (see _FAMILY_SYNTAX): the steps
+        # use this type's canonical probe instead of showing another
+        # family's payload inside this family's instructions.
+        payload = template.get("payload") or stored_payload
     if len(payload) > 160:
         payload = payload[:157] + "..."
 

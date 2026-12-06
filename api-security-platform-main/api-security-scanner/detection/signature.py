@@ -111,38 +111,74 @@ class SignatureDetector:
         ]
     }
 
+    # Concrete database error strings, by family (accuracy round,
+    # 2026-12-06). The old list carried two catch-alls —
+    # "(?i)SyntaxError.*SQL" and "(?i)PostgreSQL.*ERROR" — that matched
+    # any page containing the word SyntaxError with SQL anywhere after
+    # it. On duck-store's /products/filter/by-color that pattern
+    # "Confirmed" SQL injection at 100.0 for XSS, command-injection and
+    # LFI probes alike: the response held a real Postgres error, but one
+    # manufactured by the scanner's own blanked sibling parameter, and
+    # the loose pattern could not tell a database error from prose.
+    # Every pattern below is a phrase or class name a real database or
+    # driver actually emits — no cross-word catch-alls. All are still
+    # baseline-gated (AUDIT-1): they only count when NEW in the probe
+    # response, so a page that always shows such text is not proof.
+    # Scoping note: the SQLAlchemy class is enumerated, NOT \w+ —
+    # IntegrityError (a constraint violation, e.g. a duplicate seed
+    # from the scan's own concurrent requests to a /createdb endpoint)
+    # is a state error, not injection evidence, and must not Confirm.
     SQL_ERROR_PATTERNS = [
-        r"(?i)SQLAlchemyError",
-        r"(?i)SyntaxError.*SQL",
-        r"(?i)SQL syntax",
+        # MySQL / MariaDB: the server's own error wording and the
+        # driver exception names.
+        r"(?i)you have an error in your sql syntax",
         r"(?i)MySQL server version",
-        r"(?i)SQLite3::SQLException",
-        r"(?i)ORA-\d{5}",
-        r"(?i)PostgreSQL.*ERROR",
+        r"(?i)MariaDB server version",
+        r"(?i)mysql_fetch_(array|assoc|object|row)\b",
+        r"(?i)Warning: mysql",
+        r"(?i)MySqlException",
+        r"(?i)MySQLSyntaxErrorException",
+        r"(?i)com\.mysql\.jdbc\.exceptions",
+        # PostgreSQL: the server's syntax-error phrases and the
+        # psycopg2 / asyncpg / Npgsql / JDBC exception names.
+        r"(?i)syntax error at or near",
+        r"(?i)syntax error at end of input",
+        r"(?i)unterminated quoted string at or near",
+        r"(?i)PostgresSyntaxError",
         r"(?i)PG::SyntaxError",
-        r"(?i)Microsoft OLE DB Provider for SQL Server",
-        r"(?i)unclosed quotation mark after the character string",
-        # Generic driver-level error text, across ecosystems (Manus,
-        # 2026-11-27): the old list needed exact words like
-        # "SQLAlchemyError", but real Python tracebacks say
-        # "sqlalchemy.exc.OperationalError" and "sqlite3.OperationalError ...
-        # unrecognized token", which matched nothing — a real SQL error in
-        # the response was invisible to the detector. All of these are
-        # still baseline-gated (AUDIT-1): they only count when NEW in the
-        # probe response, so a page that always shows such text is not proof.
-        # Scoping note: the SQLAlchemy class is enumerated, NOT \w+ —
-        # IntegrityError (a constraint violation, e.g. a duplicate seed
-        # from the scan's own concurrent requests to a /createdb endpoint)
-        # is a state error, not injection evidence, and must not Confirm.
-        r"(?i)sqlalchemy\.exc\.(Operational|Programming|Data|Database|Interface)Error",
+        r"(?i)PG::Undefined(Table|Column|Function)",
+        r"(?i)psycopg2\.\w*Error",
+        r"(?i)psycopg2\.errors\.SyntaxError",
+        r"(?i)asyncpg\.exceptions\.Postgres\w+Error",
+        r"(?i)org\.postgresql\.util\.PSQLException",
+        r"(?i)Npgsql\.PostgresException",
+        # SQLite: server phrases and driver class names.
+        r"(?i)SQLite3::SQLException",
         r"(?i)sqlite3\.(Operational|Programming)Error",
         r"(?i)unrecognized token",
         r"(?i)near \".*\": syntax error",
-        r"(?i)psycopg2\.\w*Error",
-        r"(?i)pymysql\.err\.\w+",
+        r"(?i)System\.Data\.SQLite\.SQLiteException",
+        r"(?i)SQLITE_ERROR",
+        # MSSQL: server wording and SqlClient class names.
+        r"(?i)Microsoft OLE DB Provider for SQL Server",
+        r"(?i)unclosed quotation mark after the character string",
+        r"(?i)Incorrect syntax near",
+        r"(?i)System\.Data\.SqlClient\.SqlException",
+        r"(?i)ODBC SQL Server Driver",
+        # Oracle: the ORA-nnnnn code family and its stock phrases.
+        r"(?i)ORA-\d{5}",
+        r"(?i)quoted string not properly terminated",
+        # Driver-level class names across ecosystems (Manus,
+        # 2026-11-27): real Python tracebacks say
+        # "sqlalchemy.exc.OperationalError", which the pre-2026-11 list
+        # missed entirely — a real SQL error in the response was
+        # invisible to the detector.
+        r"(?i)SQLAlchemyError",
+        r"(?i)sqlalchemy\.exc\.(Operational|Programming|Data|Database|Interface)Error",
+        r"(?i)pymysql\.err\.\w+Error",
         r"(?i)java\.sql\.SQLException",
         r"(?i)SQLSTATE\[",
-        r"(?i)quoted string not properly terminated"
+        r"(?i)PDOException",
     ]
 
     CMD_OUTPUT_PATTERNS = [
@@ -236,6 +272,42 @@ class SignatureDetector:
         if not re.search(pattern, response_body or ""):
             return False
         return not re.search(pattern, baseline_body or "")
+
+    @staticmethod
+    def _baseline_is_param_validation_error(baseline_telemetry, bound_parameter) -> bool:
+        """True when the baseline response is a parameter-validation
+        error NAMING the probed parameter (accuracy rule, 2026-12-06).
+
+        A request that omits a required parameter is answered with a
+        framework validation error (FastAPI 422 "Field required",
+        DRF "This field is required.", ...). That body is not the
+        endpoint's ordinary response, so it can never serve as the
+        comparison a proof is measured against: almost any probe
+        response looks "different" next to a 91-byte validation error.
+        That is exactly how duck-store's by-color endpoint acquired a
+        false SQLi Confirmed — the baseline was the parameter-less
+        request, not the same request with an ordinary color value.
+        """
+        if not baseline_telemetry or not bound_parameter:
+            return False
+        if baseline_telemetry.get("status_code") not in (400, 422):
+            return False
+        body = baseline_telemetry.get("response_body") or ""
+        if bound_parameter not in body:
+            return False
+        low = body.lower()
+        return any(token in low for token in (
+            "required", "missing", "may not be blank", "field required"))
+
+    @staticmethod
+    def _proof_baseline_ok(baseline_telemetry) -> bool:
+        """False when the pipeline marked the baseline unusable for
+        proof (no fair, ordinary-value baseline could be obtained).
+        Baseline-relative ERROR evidence cannot Confirm against such a
+        baseline; content evidence (reflected payload, file contents,
+        command output) is unaffected — it is proof by its presence,
+        not by the comparison."""
+        return not (baseline_telemetry or {}).get("proof_baseline_invalid")
 
     @staticmethod
     def _jwt_alg_is_none(auth_header: str) -> bool:
@@ -511,6 +583,12 @@ class SignatureDetector:
         # evidence wins and the finding is attributed correctly.
         response_evidence_category = None
         response_evidence_detail = ""
+        # Accuracy rule (2026-12-06): SQL-error evidence is
+        # baseline-relative. It may still ATTRIBUTE a finding when no
+        # fair baseline exists (a database error in the response is a
+        # real lead), but it cannot CONFIRM — the SQL_Injection branch
+        # below enforces that via _error_proof_baseline_ok.
+        _error_proof_baseline_ok = self._proof_baseline_ok(baseline_telemetry)
         if payload:
             _sql_err = next((err for err in self.SQL_ERROR_PATTERNS if self._evidence_is_new(err, resp_body, baseline_body)), None)
             _cmd_out = next((pat for pat in self.CMD_OUTPUT_PATTERNS if self._evidence_is_new(pat, resp_body, baseline_body)), None)
@@ -604,6 +682,12 @@ class SignatureDetector:
                 # text must be new in the probe response, not already in
                 # the baseline.
                 matched_sql_err = next((err for err in self.SQL_ERROR_PATTERNS if self._evidence_is_new(err, resp_body, baseline_body)), None)
+                blocked_sql_err = None
+                if matched_sql_err and not _error_proof_baseline_ok:
+                    # Error text is present, but there is no fair
+                    # (ordinary-value) baseline to measure it against,
+                    # so it cannot Confirm — it grades as a lead below.
+                    blocked_sql_err, matched_sql_err = matched_sql_err, None
                 if matched_sql_err:
                     matched = True
                     has_proof = True
@@ -658,6 +742,10 @@ class SignatureDetector:
                             proof_of_concept = "SQL parameter payload syntax matched without database error, differential response, or execution time delay"
                         if time_gate["verdict"] == "rejected":
                             proof_of_concept += f"; time-based proof rejected: {time_gate['reason']}"
+                        if blocked_sql_err:
+                            proof_of_concept += ("; SQL error evidence present but no fair "
+                                                 "(ordinary-value) baseline exists, so it "
+                                                 "cannot Confirm (accuracy rule 2026-12-06)")
 
             elif candidate_category == "GraphQL_Introspection":
                 # Grading revised by the 2026-12-03 accuracy loop (manual

@@ -80,7 +80,10 @@ def severity_key(severity):
 #   raw score can reach 76, so the scorer's 69.99 cap is now
 #   load-bearing — a no-Confirmed session's top score still cannot
 #   reach the >= 70 CRITICAL band, and this grouping rule still
-#   requires a Confirmed finding regardless of score.)
+#   requires a Confirmed finding regardless of score. STRENGTHENED
+#   2026-12-06 (accuracy round): the no-Confirmed cap now also demotes
+#   HIGH to MEDIUM — without verified proof the session makes no
+#   High-or-above claim at all.)
 VULN_STATUSES = frozenset({"Confirmed", "Suspected"})
 
 
@@ -132,8 +135,15 @@ def summarize_findings(finding_dicts):
             if (f.get("severity") or "").lower() == "critical":
                 critical_endpoints.add((method, path))
     severity = _classify_score(top_score)
-    if confirmed == 0 and severity == "CRITICAL":
-        severity = "HIGH"
+    if confirmed == 0 and severity in ("CRITICAL", "HIGH"):
+        # Accuracy order (2026-12-06, after the duck-store false
+        # Confirmed): without at least one genuine Confirmed finding,
+        # the session label caps at MEDIUM. A pile of Suspected leads,
+        # however strong their scores, is not a High session claim —
+        # High and Critical are reserved for sessions where proof
+        # actually verified. (Before this round the cap demoted
+        # CRITICAL to HIGH only.)
+        severity = "MEDIUM"
     return {
         "vulnerabilities": len(vulns),
         "vulnerable_endpoints": len(vuln_endpoints),

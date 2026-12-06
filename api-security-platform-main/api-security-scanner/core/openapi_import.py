@@ -65,6 +65,23 @@ def parse_openapi_spec(raw, target_url):
             params = list(shared_params) + list(operation.get("parameters") or [])
             query = [p["name"] for p in params if isinstance(p, dict) and p.get("in") == "query" and p.get("name")]
             if query: ep["query_fields"] = query
+            # Ordinary sibling values for the probe binder, mirroring
+            # core/discovery.py (accuracy round, 2026-12-06): the spec
+            # default when declared, a benign placeholder when the
+            # parameter is required; optional parameters without a
+            # default are omitted by the binder rather than blanked.
+            query_defaults = {}
+            for p in params:
+                if not isinstance(p, dict) or p.get("in") != "query" or not p.get("name"):
+                    continue
+                schema = p.get("schema") or {}
+                if isinstance(schema, dict) and "default" in schema:
+                    query_defaults[p["name"]] = str(schema["default"])
+                elif p.get("required"):
+                    query_defaults[p["name"]] = (
+                        "1" if str(schema.get("type", "")).lower() in ("integer", "number")
+                        else "test")
+            if query_defaults: ep["query_defaults"] = query_defaults
             body = operation.get("requestBody") or {}
             content = body.get("content") if isinstance(body, dict) else {}
             if isinstance(content, dict) and content:

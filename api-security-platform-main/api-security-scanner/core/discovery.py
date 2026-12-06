@@ -262,6 +262,33 @@ class EndpointDiscovery:
                                         ]
                                         if query_fields:
                                             endpoint["query_fields"] = query_fields
+                                            # Ordinary values for the parameters
+                                            # the probe binder must fill without
+                                            # attacking them (accuracy round,
+                                            # 2026-12-06): the spec's own
+                                            # default when it declares one, and
+                                            # a benign placeholder for REQUIRED
+                                            # parameters (omitting those breaks
+                                            # the request). Optional parameters
+                                            # without a default are omitted by
+                                            # the binder — blanking them to ""
+                                            # manufactured a SQL syntax error on
+                                            # duck-store's by-color endpoint
+                                            # (empty ORDER BY) that every probe
+                                            # then "Confirmed" against.
+                                            query_defaults = {}
+                                            for parameter in parameters:
+                                                if not isinstance(parameter, dict) or parameter.get("in") != "query" or not parameter.get("name"):
+                                                    continue
+                                                schema = parameter.get("schema") or {}
+                                                if isinstance(schema, dict) and "default" in schema:
+                                                    query_defaults[parameter["name"]] = str(schema["default"])
+                                                elif parameter.get("required"):
+                                                    query_defaults[parameter["name"]] = (
+                                                        "1" if str(schema.get("type", "")).lower() in ("integer", "number")
+                                                        else "test")
+                                            if query_defaults:
+                                                endpoint["query_defaults"] = query_defaults
                                         request_body = operation.get("requestBody") or {}
                                         content = request_body.get("content") if isinstance(request_body, dict) else {}
                                         if isinstance(content, dict):

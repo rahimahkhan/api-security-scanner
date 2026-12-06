@@ -45,6 +45,12 @@ def test_changed_body_still_raises_differential_signal():
 
 
 def test_generic_sql_syntax_error_confirms_sqli():
+    # REWRITTEN 2026-12-06 (accuracy round): this test used to pin the
+    # loose "(?i)SQL syntax" catch-all — a generic prose phrase, not a
+    # string any database emits. That looseness is the defect class
+    # behind the duck-store false Confirmed, so the pin now asserts
+    # the hardened contract: generic syntax-error prose grades
+    # Suspected, while a REAL database error phrase Confirms.
     det = SignatureDetector()
     base = {"status_code": 200, "response_size": 17, "response_time": 0.04,
             "response_body": '{"id":"1"}'}
@@ -53,9 +59,19 @@ def test_generic_sql_syntax_error_confirms_sqli():
                   status=500, size=60),
         baseline_telemetry=base,
     )
+    assert res["finding_status"] == "Suspected"
+    assert res["has_proof"] is False
+
+    res = det.analyze(
+        _sqli_req("You have an error in your SQL syntax; check the "
+                  "manual that corresponds to your MySQL server version "
+                  "for the right syntax to use near '' OR 1=1 --' at line 1",
+                  status=500, size=160),
+        baseline_telemetry=base,
+    )
     assert res["finding_status"] == "Confirmed"
     assert res["points"] == 40
-    assert "SQL syntax" in res["proof_of_concept"]
+    assert "SQL Error signature matched" in res["proof_of_concept"]
 
 
 def _mini_queue(*types):

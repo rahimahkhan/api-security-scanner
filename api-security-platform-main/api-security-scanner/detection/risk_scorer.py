@@ -172,10 +172,13 @@ class RiskScorer:
     EXPECTED_PROOF = {
         "SQL_Injection": (
             "SQL error signature in the probe response, absent from the "
-            "baseline, reproduced on a sequential repeat and absent on a "
-            "balanced-quote control",
+            "fair baseline (the same request with an ordinary value), "
+            "reproduced on a sequential repeat and absent on "
+            "ordinary-value and balanced-quote controls; the proof "
+            "probe must itself be an SQL-injection probe",
             "signature.py error-based SQLi branch + verify_sql_error_proof "
-            "(repeat + balanced-quote control)",
+            "(family gate + repeat + fair-baseline/benign + balanced-quote "
+            "controls, 2026-12-06)",
         ),
         "Cross_Site_Scripting": (
             "payload reflected verbatim in the probe response body, absent "
