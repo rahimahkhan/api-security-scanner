@@ -51,7 +51,8 @@ from database.db import (
 from database.models import User
 
 ROOT = Path(__file__).resolve().parents[1]
-_KNOWN_PLACEHOLDERS = {"url", "method", "param", "field", "payload", "origin"}
+_KNOWN_PLACEHOLDERS = {"url", "method", "param", "field", "payload",
+                       "origin", "payload_url", "normal_url"}
 
 
 # --- completeness -----------------------------------------------------------
@@ -125,7 +126,7 @@ def test_codebase_attack_types_are_covered_via_the_friendly_table():
 # --- template hygiene ---------------------------------------------------------
 
 def _strip_placeholders(text):
-    return re.sub(r"\{[a-z]+\}", "", text)
+    return re.sub(r"\{[a-z_]+\}", "", text)
 
 
 def test_template_hygiene():
@@ -139,8 +140,18 @@ def test_template_hygiene():
         for variant in ("simple", "technical"):
             block = entry[variant]
             for text in block["steps"] + [block["expected"], block["safe"]]:
-                used = set(re.findall(r"\{([a-z]+)\}", text))
+                used = set(re.findall(r"\{([a-z_]+)\}", text))
                 assert used <= _KNOWN_PLACEHOLDERS, (attack, variant, used)
+        # Query-mode Simple variants obey the same rules (2-5
+        # steps: a link test needs fewer moves than a form test).
+        query = entry.get("simple_query")
+        if query:
+            assert 2 <= len(query["steps"]) <= 5, attack
+            for text in query["steps"] + [query["expected"],
+                                          query["safe"]]:
+                assert "_" not in _strip_placeholders(text), (attack, text)
+                used = set(re.findall(r"\{([a-z_]+)\}", text))
+                assert used <= _KNOWN_PLACEHOLDERS, (attack, used)
 
 
 def test_observational_templates_say_so():
@@ -157,6 +168,14 @@ def test_observational_templates_say_so():
 # --- builder ------------------------------------------------------------------
 
 def test_builder_confirmed_finding_uses_stored_payload_and_evidence():
+    """A GET finding's parameter rides in the URL, so since the
+    2026-12-06 wording fix its steps are LINK steps: the stored
+    payload appears in plain form in the Technical block and
+    URL-encoded inside the complete test link in both blocks;
+    the recorded evidence still outranks the template. (This
+    finding used to render "the 'id' input field" — the exact
+    wording Zohaib's duck-store report exposed as wrong for API
+    endpoints.)"""
     out = verification_for({
         "attack_type": "SQL_Injection",
         "url": "http://t.test/posts/1?id=1",
@@ -166,17 +185,20 @@ def test_builder_confirmed_finding_uses_stored_payload_and_evidence():
         "finding_status": "Confirmed",
         "proof_detail": {"actual": "Response returned all 42 rows"},
     })
+    link = "http://t.test/posts/1?id=1%27%20OR%20%271%27%3D%271"
     tech = out["technical"]
-    assert any("http://t.test/posts/1?id=1" in s for s in tech["steps"])
+    assert link in tech["steps"][0]
     assert any("1' OR '1'='1" in s for s in tech["steps"])
     assert tech["expected"] == (
         "Evidence recorded by the scan: Response returned all 42 rows")
     simple = out["simple"]
-    assert simple["steps"][0] == "Open this page: http://t.test/posts/1?id=1"
-    assert any("1' OR '1'='1" in s for s in simple["steps"])
-    assert "the 'id' input field" in " ".join(simple["steps"])
+    assert "address bar" in simple["steps"][0]
+    assert link in simple["steps"][0]
+    joined = " ".join(simple["steps"]).lower()
+    assert "input field" not in joined
+    assert "send the form" not in joined
     blob = json.dumps(out)
-    assert not re.search(r"\{[a-z]+\}", blob), blob
+    assert not re.search(r"\{[a-z_]+\}", blob), blob
 
 
 def test_builder_suspected_without_payload_uses_canonical_probe():
@@ -188,7 +210,11 @@ def test_builder_suspected_without_payload_uses_canonical_probe():
         "finding_status": "Suspected",
     })
     assert any("' OR 1=1 --" in s for s in out["technical"]["steps"])
-    assert not re.search(r"\{[a-z]+\}", json.dumps(out))
+    # The canonical probe also lands, encoded, in the test link —
+    # the stored ordinary value (q=x) is replaced, not kept.
+    assert ("http://t.test/search?q=%27%20OR%201%3D1%20--"
+            in out["simple"]["steps"][0])
+    assert not re.search(r"\{[a-z_]+\}", json.dumps(out))
 
 
 def test_builder_missing_parameter_falls_back_generically():
@@ -199,7 +225,7 @@ def test_builder_missing_parameter_falls_back_generically():
         "finding_status": "Suspected",
     })
     assert any("http://t.test/account" in s for s in out["simple"]["steps"])
-    assert not re.search(r"\{[a-z]+\}", json.dumps(out))
+    assert not re.search(r"\{[a-z_]+\}", json.dumps(out))
 
 
 def test_builder_unknown_type_falls_back_with_record_values():
@@ -213,7 +239,7 @@ def test_builder_unknown_type_falls_back_with_record_values():
     assert out["simple"]["steps"][0] == "Open this page: http://t.test/new"
     assert out["technical"]["steps"][0] == (
         "Send a POST request to http://t.test/new.")
-    assert not re.search(r"\{[a-z]+\}", json.dumps(out))
+    assert not re.search(r"\{[a-z_]+\}", json.dumps(out))
 
 
 def test_verification_map_is_json_ready_and_complete():
@@ -226,6 +252,126 @@ def test_verification_map_is_json_ready_and_complete():
     assert table["_generic"]["simple"]["steps"]
     assert table["_titles"] == {"simple": SIMPLE_TITLE,
                                 "technical": TECHNICAL_TITLE}
+    # The location frames ship too, so a JSON consumer mirrors the
+    # server's location-aware rendering exactly.
+    assert "{payload_url}" in table["_location"]["query_technical_steps"][0]
+    for attack, entry in VERIFICATION.items():
+        if entry.get("simple_query"):
+            assert table[attack]["simple_query"]["steps"], attack
+
+
+# --- parameter location (2026-12-06 wording fix) ------------------------------
+#
+# Zohaib's live report: a finding on a JSON API endpoint told him to
+# type the payload into an "input field" and "send the form" — the
+# endpoint has neither. The steps now follow how the parameter
+# actually travels: URL parameters get link steps, body fields keep
+# field wording, path parameters get address steps.
+
+_FORM_PHRASES = ("input field", "type exactly this text",
+                 "send the form")
+
+
+def _assert_no_form_phrasing(block):
+    joined = " ".join(
+        block["steps"] + [block["expected"], block["safe"]]).lower()
+    for phrase in _FORM_PHRASES:
+        assert phrase not in joined, (phrase, joined)
+
+
+def test_duck_store_query_finding_gets_url_steps():
+    """The exact reported case: GET SQLi on a JSON API's query
+    parameter (featured_only on /api/v1/testimonials/)."""
+    out = verification_for({
+        "attack_type": "SQL_Injection",
+        "url": "https://duck-store.escape.tech/api/v1/testimonials/",
+        "method": "GET",
+        "parameter": "featured_only",
+        "request_payload": "' OR 1=1 --",
+        "finding_status": "Suspected",
+    })
+    link = ("https://duck-store.escape.tech/api/v1/testimonials/"
+            "?featured_only=%27%20OR%201%3D1%20--")
+    simple = out["simple"]
+    assert "address bar" in simple["steps"][0]
+    assert link in simple["steps"][0]
+    _assert_no_form_phrasing(simple)
+    tech = out["technical"]
+    assert link in tech["steps"][0]
+    assert any("' OR 1=1 --" in s for s in tech["steps"])
+    assert not re.search(r"\{[a-z_]+\}", json.dumps(out))
+
+
+def test_post_field_finding_keeps_field_wording():
+    out = verification_for({
+        "attack_type": "SQL_Injection",
+        "url": "http://t.test/login",
+        "method": "POST",
+        "parameter": "username",
+        "request_payload": "x' OR '1'='1",
+        "finding_status": "Suspected",
+    })
+    joined = " ".join(out["simple"]["steps"])
+    assert "the 'username' input field" in joined
+    assert "Send the form or press Enter" in joined
+    assert "address bar" not in joined
+    assert not re.search(r"\{[a-z_]+\}", json.dumps(out))
+
+
+def test_query_mode_has_no_form_phrasing_for_any_type():
+    """Every attack type, rendered as a GET query-parameter
+    finding, must come out form-free in the Simple block."""
+    for attack in VERIFICATION:
+        out = verification_for({
+            "attack_type": attack,
+            "url": "http://t.test/api/items?featured_only=true",
+            "method": "GET",
+            "parameter": "featured_only",
+            "request_payload": "probe' OR 1=1 --",
+            "finding_status": "Suspected",
+        })
+        _assert_no_form_phrasing(out["simple"])
+        assert not re.search(r"\{[a-z_]+\}", json.dumps(out)), attack
+
+
+def test_path_parameter_finding_uses_address_steps():
+    out = verification_for({
+        "attack_type": "SQL_Injection",
+        "url": "http://t.test/users/1' OR '1'='1",
+        "method": "GET",
+        "parameter": "path",
+        "request_payload": "' OR '1'='1",
+        "finding_status": "Suspected",
+    })
+    assert "inside the address itself" in out["simple"]["steps"][0]
+    _assert_no_form_phrasing(out["simple"])
+    assert "rides inside the address path" in out["technical"]["steps"][0]
+
+
+def test_explicit_record_location_wins_over_method():
+    """A record that states where its parameter travels outranks
+    the method inference, in both directions."""
+    as_query = verification_for({
+        "attack_type": "SQL_Injection",
+        "url": "http://t.test/api/login",
+        "method": "POST",
+        "parameter": "next",
+        "param_location": "query",
+        "request_payload": "' OR 1=1 --",
+        "finding_status": "Suspected",
+    })
+    assert "address bar" in as_query["simple"]["steps"][0]
+    _assert_no_form_phrasing(as_query["simple"])
+    as_field = verification_for({
+        "attack_type": "SQL_Injection",
+        "url": "http://t.test/search",
+        "method": "GET",
+        "parameter": "q",
+        "param_location": "field",
+        "request_payload": "' OR 1=1 --",
+        "finding_status": "Suspected",
+    })
+    assert "the 'q' input field" in " ".join(as_field["simple"]["steps"])
 
 
 # --- rendered pages -------------------------------------------------------------
@@ -370,9 +516,13 @@ def test_finding_detail_page_carries_verification_block():
         html = client.get(f"/finding/{f1.id}").get_data(as_text=True)
         html = html.replace("&#39;", "'")
         assert "Verify it yourself" in html
-        assert "Open this page: http://vs.test/posts/1" in html
+        # The seeded finding is a GET query-parameter probe, so the
+        # block opens with the ready-to-paste test link (payload
+        # encoded inside the address), not form instructions.
+        assert ("http://vs.test/posts/1?id=1%27%20OR%20%271%27%3D%271"
+                in html)
         assert "Reproduction (technical)" in html
-        assert not re.search(r"\{(url|payload|param|field|method)\}", html)
+        assert not re.search(r"\{(url|payload|param|field|method|payload_url|normal_url)\}", html)
     finally:
         _cleanup_user(user)
 

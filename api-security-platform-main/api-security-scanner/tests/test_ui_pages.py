@@ -126,7 +126,9 @@ def test_app_pages_render_for_users():
     client = _app().test_client()  # TESTING: auth disabled
     markers = {
         "/dashboard": b"Top 5 risky endpoints",
-        "/new-scan": b"https://api.example.com",
+        # Placeholder is a format hint only since the 2026-12-06
+        # autofill fix (the field itself opens empty).
+        "/new-scan": b"https://example.com",
         "/": b"Find API vulnerabilities. Confirm them with proof.",
         "/history": b"Scan history",
         "/targets": b"Every API you have scanned",
