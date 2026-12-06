@@ -299,6 +299,16 @@ class RiskScorer:
              "the baseline",
              "signature.py %s branch" % attack_type),
         )
+        # Capability probes (2026-12-07) carry their own proof standard:
+        # the multi-step demonstration the probe actually performed
+        # (stored-flow, DOM trace, before/after privilege change, ...).
+        # When the signature result names it, the record uses it — the
+        # "expected" half of the record must describe the proof that
+        # was required, not a different branch's standard.
+        if (signature_result or {}).get("proof_expected"):
+            expected = str(signature_result["proof_expected"])
+        if (signature_result or {}).get("proof_reason"):
+            reason = str(signature_result["proof_reason"])
         baseline = None
         if baseline_telemetry:
             baseline = (
