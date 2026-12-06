@@ -1021,7 +1021,7 @@ def _get_detectors():
 
 
 def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: bool = False, session_id: int = None,
-                 extra_headers: Optional[Dict[str, str]] = None):
+                 extra_headers: Optional[Dict[str, str]] = None, imported_endpoints=None, max_endpoints=None):
     """Run the full scan pipeline.
 
     session_id: when given (background web scans), reuse the already-created
@@ -1057,6 +1057,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
         base_url=target_url,
         timeout=SCAN_TIMEOUT,
         progress_callback=_make_discovery_progress_callback(session_id),
+        imported_endpoints=imported_endpoints,
     )
     discovered_endpoints = discoverer.discover()
 
@@ -1084,11 +1085,15 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
     # drops exactly those on large sites — on DVWA it dropped the
     # open-redirect quote links and crowded out the POST command form,
     # leaving real vulnerabilities at Suspected.
-    if len(discovered_endpoints) > MAX_ENDPOINTS:
-        logger.info("Limiting discovered endpoints from %d to %d", len(discovered_endpoints), MAX_ENDPOINTS)
-        discovered_endpoints = sorted(
-            discovered_endpoints, key=_endpoint_priority, reverse=True
-        )[:MAX_ENDPOINTS]
+    endpoint_budget = MAX_ENDPOINTS
+    if max_endpoints:
+        endpoint_budget = max(1, min(int(max_endpoints), MAX_ENDPOINTS))
+    if len(discovered_endpoints) > endpoint_budget:
+        logger.info("Limiting discovered endpoints from %d to %d", len(discovered_endpoints), endpoint_budget)
+        # Imported OpenAPI endpoints first: the user explicitly listed them.
+        imported = [ep for ep in discovered_endpoints if ep.get('source') == 'openapi-import']
+        rest = sorted((ep for ep in discovered_endpoints if ep.get('source') != 'openapi-import'), key=_endpoint_priority, reverse=True)
+        discovered_endpoints = (imported + rest)[:endpoint_budget]
 
     if not discovered_endpoints:
         print("[!] No endpoints discovered. Performing target base URL analysis.")

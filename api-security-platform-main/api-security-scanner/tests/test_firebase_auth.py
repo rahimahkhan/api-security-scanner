@@ -217,7 +217,7 @@ def test_unauthenticated_redirects(authed_app):
     client = authed_app.test_client()
     r = client.get("/")
     assert r.status_code == 200  # public landing page for visitors
-    assert b"Find API vulnerabilities before attackers do" in r.data
+    assert b"Find API vulnerabilities. Confirm them with proof." in r.data
     # Login is optional: pages are public...
     r = client.get("/history")
     assert r.status_code == 200

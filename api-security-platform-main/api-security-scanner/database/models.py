@@ -121,6 +121,10 @@ class User(Base):
     email = Column(String(255), unique=True, nullable=True, index=True)
     name = Column(String(120), nullable=True)
     avatar_url = Column(String(500), nullable=True)
+    # Saved role: "user" or "admin". Admin is granted server-side only
+    # (XPLOITER_ADMIN_EMAILS bootstrap), never self-assigned at signup.
+    role = Column(String(20), default="user", nullable=False)
+    disabled = Column(Boolean, default=False, nullable=False)
     cli_token = Column(String(64), unique=True, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 

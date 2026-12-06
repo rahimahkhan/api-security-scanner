@@ -1,0 +1,33 @@
+{% extends "base_app.html" %}
+{% block title %}Admin — Xploiter{% endblock %}
+{% block content %}
+<div class="page-header"><h1>Admin</h1><p>Manage users and scans. Admin cannot change scanner behaviour, findings or scores.</p></div>
+<nav class="btn-row"><a class="btn btn-outline btn-sm" href="{{ url_for('dashboard.admin_overview') }}">Overview</a>
+<a class="btn btn-outline btn-sm" href="{{ url_for('dashboard.admin_users') }}">Users</a>
+<a class="btn btn-outline btn-sm" href="{{ url_for('dashboard.admin_scans') }}">Scans</a>
+<a class="btn btn-outline btn-sm" href="{{ url_for('dashboard.settings') }}">Settings</a></nav>
+{% if section == 'overview' %}
+<div class="stat-grid">
+<div class="stat-card"><div class="stat-label">Total users</div><div class="stat-value">{{ total_users }}</div></div>
+<div class="stat-card"><div class="stat-label">Active users</div><div class="stat-value">{{ active_users }}</div></div>
+<div class="stat-card"><div class="stat-label">Admins</div><div class="stat-value">{{ admins }}</div></div>
+<div class="stat-card"><div class="stat-label">Total scans</div><div class="stat-value">{{ total_scans }}</div></div>
+</div>
+{% elif section == 'users' %}
+<div class="card table-wrap"><table><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>
+{% for u in users %}<tr><td>{{ u.username }}</td><td>{{ u.email or '' }}</td><td>{{ u.role or 'user' }}</td>
+<td>{{ 'Disabled' if u.disabled else 'Active' }}</td>
+<td><form method="POST" action="{{ url_for('dashboard.admin_toggle_disabled', user_id=u.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button class="btn-sm" type="submit">{{ 'Enable' if u.disabled else 'Disable' }}</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+{% elif section == 'scans' %}
+<div class="card table-wrap"><table><thead><tr><th>Target</th><th>Status</th><th>Score</th><th>Action</th></tr></thead><tbody>
+{% for s in scans %}<tr><td>{{ s.target_url }}</td><td>{{ s.status }}</td><td>{{ s.overall_risk_score }}</td>
+<td><a class="btn-sm" href="{{ url_for('dashboard.results', session_id=s.id) }}">View</a>
+<form method="POST" action="{{ url_for('dashboard.admin_delete_scan', session_id=s.id) }}" style="display:inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button class="btn-sm btn-danger" type="submit">Delete</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

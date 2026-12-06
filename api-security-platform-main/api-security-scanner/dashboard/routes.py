@@ -25,7 +25,7 @@ from database.db import (
     get_user_by_username, get_user_by_firebase_uid,
     get_or_create_firebase_user, update_user_name,
     register_session_write_hook, store_finding_stats, sweep_expired_sessions,
-    begin_live_scan,
+    begin_live_scan, list_users, set_user_role, set_user_disabled,
 )
 from database.models import parse_skipped_endpoints
 from dashboard.auth_validators import (
@@ -42,8 +42,8 @@ from dashboard.friendly_attacks import (
     confirmed_attack_names, found_in_text, friendly_for, friendly_map,
     verdict_label,
 )
-from dashboard.verification_steps import verification_for, verification_map
 from dashboard import assistant as assistant_engine
+from dashboard.manual_verify import manual_verify_steps
 from core.rate_limit import rate_limited, scan_limit, assistant_limit
 from core.concurrency import request_stop
 
@@ -103,7 +103,7 @@ HEARTBEAT_INTERVAL_SECONDS = 60
 PROGRESS_STALL_AFTER_SECONDS = int(os.getenv("PROGRESS_STALL_AFTER_SECONDS", "900"))
 
 
-def _scan_worker(target_url: str, session_id: int, extra_headers=None) -> None:
+def _scan_worker(target_url: str, session_id: int, extra_headers=None, imported_endpoints=None, max_endpoints=None) -> None:
     """Background thread entry point: run the pipeline against the pre-created session."""
     stop_heartbeat = threading.Event()
 
@@ -118,7 +118,8 @@ def _scan_worker(target_url: str, session_id: int, extra_headers=None) -> None:
     hb_thread.start()
     try:
         _get_run_pipeline()(target_url, return_session_id=True, session_id=session_id,
-                     extra_headers=extra_headers)
+                     extra_headers=extra_headers, imported_endpoints=imported_endpoints,
+                     max_endpoints=max_endpoints)
     except Exception as exc:  # never let the thread die silently
         logger.error(f"Background scan {session_id} crashed: {exc}")
         try:
@@ -146,7 +147,7 @@ def _scan_worker(target_url: str, session_id: int, extra_headers=None) -> None:
 _cancelled_scans = set()
 
 
-def _launch_background_scan(target_url: str, user_id=None, extra_headers=None) -> int:
+def _launch_background_scan(target_url: str, user_id=None, extra_headers=None, imported_endpoints=None, max_endpoints=None) -> int:
     """Create the session row immediately and run the scan in a daemon thread.
 
     Returns the session id at once so HTTP clients never block on (or time
@@ -163,7 +164,7 @@ def _launch_background_scan(target_url: str, user_id=None, extra_headers=None) -
     _invalidate_sidebar_globals(user_id)
     thread = threading.Thread(
         target=_scan_worker,
-        args=(target_url, session_obj.id, extra_headers),
+        args=(target_url, session_obj.id, extra_headers, imported_endpoints, max_endpoints),
         daemon=True,
         name=f"scan-{session_obj.id}",
     )
@@ -261,6 +262,13 @@ def login_required(f):
     def decorated_function(*args, **kwargs):
         if is_auth_enabled():
             user_id = session.get("user_id")
+            if user_id:
+                _u = get_user_by_id(user_id)
+                if _u is not None and getattr(_u, "disabled", False):
+                    session.clear()
+                    if request.path.startswith("/api/"):
+                        return jsonify({"status": "error", "message": "Account disabled"}), 403
+                    return redirect(url_for("dashboard.login"))
             if not session.get("user_id"):
                 if request.path.startswith("/api/"):
                     return jsonify({"status": "error", "message": "Authentication required"}), 401
@@ -390,6 +398,8 @@ def inject_globals():
         auth_enabled=is_auth_enabled(),
         is_authenticated=authed,
         current_username=session.get("username"),
+        current_email=session.get("email"),
+        is_admin=bool(session.get("is_admin")),
         app_version=APP_VERSION,
         alert_count=alert_count,
     )
@@ -588,12 +598,10 @@ def login():
     next_url = request.args.get("next") or url_for("dashboard.dashboard")
     if not next_url.startswith("/"):
         next_url = url_for("dashboard.dashboard")
-    # The "Try the demo account" button is shown while the built-in demo
-    # login is enabled (development period — see demo_login_enabled below).
     return render_template("login.html", next_url=next_url,
+                           registered=request.args.get("registered") == "1",
                            firebase_config=firebase_web_config(),
-                           firebase_configured=firebase_configured(),
-                           demo_configured=demo_login_enabled())
+                           firebase_configured=firebase_configured())
 
 
 @dashboard_bp.route("/signup", methods=["GET"])
@@ -664,60 +672,24 @@ def firebase_session():
             name=display_name, avatar_url=claims.get("picture"))
         logger.info(f"New dashboard user via Firebase: {username} ({email})")
 
+    if getattr(user, "disabled", False):
+        return jsonify({"status": "error", "message": "This account has been disabled."}), 403
+    # Admin bootstrap: only emails listed server-side in
+    # XPLOITER_ADMIN_EMAILS get the saved admin role. Signup data can
+    # never self-assign it.
+    admin_emails = {e.strip().lower() for e in os.environ.get("XPLOITER_ADMIN_EMAILS", "").split(",") if e.strip()}
+    if email.strip().lower() in admin_emails and getattr(user, "role", "user") != "admin":
+        set_user_role(user.id, "admin")
+        user.role = "admin"
+    if data.get("register_only"):
+        # Signup registers first, then returns to Log in (finalized flow).
+        return jsonify({"status": "ok", "registered": True,
+                        "redirect": url_for("dashboard.login", registered=1)})
     session["user_id"] = user.id
     session["username"] = user.username
+    session["email"] = user.email
+    session["is_admin"] = getattr(user, "role", "user") == "admin"
     _invalidate_sidebar_globals(user.id)
-    next_url = (data.get("next") or "").strip()
-    if not next_url.startswith("/"):
-        next_url = url_for("dashboard.dashboard")
-    return jsonify({"status": "ok", "redirect": next_url})
-
-
-# ---------------------------------------------------------------------------
-# Built-in demo login (development period only)
-# ---------------------------------------------------------------------------
-# Owner's instruction (2026-10-14): while the project is in development and
-# testing, ANY visitor must be able to enter through a one-click demo login —
-# no account, no credentials, no environment setup. This replaces the earlier
-# Firebase-custom-token design, which needed a DEMO_EMAIL env var and a
-# pre-created Firebase user, so the button silently never appeared.
-# REVERSE THIS when development completes: set XPLOITER_DEMO_LOGIN=0 (or
-# delete this block and the login-page button) before real users rely on it.
-DEMO_LOGIN_UID = "xploiter-demo-account"
-DEMO_LOGIN_EMAIL = "demo@xploiter.local"
-DEMO_LOGIN_USERNAME = "demo"
-
-
-def demo_login_enabled() -> bool:
-    return os.environ.get("XPLOITER_DEMO_LOGIN", "1").strip().lower() not in (
-        "0", "false", "no", "off")
-
-
-@dashboard_bp.route("/api/auth/demo", methods=["POST"])
-def demo_signin():
-    """Sign the visitor in as the shared built-in demo account.
-
-    No credentials are involved and nothing secret reaches the browser: the
-    server gets-or-creates one local demo user and opens a normal session
-    for it, exactly like a Firebase sign-in does.
-    """
-    if not demo_login_enabled():
-        return jsonify({"status": "error", "message": "Demo login is disabled"}), 404
-    if not is_auth_enabled():
-        return jsonify({"status": "error", "message": "Authentication is disabled"}), 400
-    user = get_user_by_firebase_uid(DEMO_LOGIN_UID)
-    if user is None:
-        username = DEMO_LOGIN_USERNAME
-        owner = get_user_by_username(username)
-        if owner is not None and owner.firebase_uid != DEMO_LOGIN_UID:
-            username = "demo-account"
-        user = get_or_create_firebase_user(
-            DEMO_LOGIN_UID, DEMO_LOGIN_EMAIL, username, name="Demo Account")
-        logger.info("Built-in demo account signed in (development demo login)")
-    session["user_id"] = user.id
-    session["username"] = user.username
-    _invalidate_sidebar_globals(user.id)
-    data = request.get_json(silent=True) or {}
     next_url = (data.get("next") or "").strip()
     if not next_url.startswith("/"):
         next_url = url_for("dashboard.dashboard")
@@ -753,6 +725,8 @@ def resolve_login_identifier():
 def logout():
     session.pop("user_id", None)
     session.pop("username", None)
+    session.pop("email", None)
+    session.pop("is_admin", None)
     session.pop("authenticated", None)  # legacy key, harmless
     # The login/signup pages also sign out of the Firebase JS SDK client-side.
     return redirect(url_for("dashboard.index"))
@@ -812,10 +786,24 @@ def start_scan():
     if not valid:
         return f"Invalid target URL: {normalized_or_reason}", 400
 
-    # The wireframe requires the authorization checkbox; the API contract
-    # (and older form posts) never had it, so the server stays lenient and
-    # the checkbox is enforced in the browser.
+    if request.form.get("authorized") != "yes":
+        return "Please confirm you are authorized to test this target.", 400
     extra_headers = _auth_headers_from_form()
+    imported_endpoints = None
+    spec_file = request.files.get("openapi_file")
+    if spec_file is not None and spec_file.filename:
+        from core.openapi_import import parse_openapi_spec, OpenAPIImportError
+        try:
+            imported_endpoints = parse_openapi_spec(spec_file.read(), normalized_or_reason)
+        except OpenAPIImportError as exc:
+            return str(exc), 400
+    max_endpoints = None
+    try:
+        budget = int(request.form.get("endpoint_budget") or 0)
+        if budget > 0:
+            max_endpoints = budget
+    except (TypeError, ValueError):
+        max_endpoints = None
 
     # Scans run in the background; the results page polls until completion.
     # extra_headers is only passed when set, so the monkeypatched launcher in
@@ -823,6 +811,10 @@ def start_scan():
     launch_kwargs = {}
     if extra_headers:
         launch_kwargs["extra_headers"] = extra_headers
+    if imported_endpoints:
+        launch_kwargs["imported_endpoints"] = imported_endpoints
+    if max_endpoints:
+        launch_kwargs["max_endpoints"] = max_endpoints
     session_id = _launch_background_scan(normalized_or_reason, user_id=get_current_user_id(), **launch_kwargs)
     return redirect(url_for("dashboard.results", session_id=session_id))
 
@@ -888,8 +880,6 @@ def results(session_id):
     # grouped data itself is untouched — these are extra display keys
     # the Simple rendering reads; Technical view ignores them.
     all_vulns = [v for g in endpoint_groups for v in g["vulns"]]
-    _finding_by_id = {d["id"]: d for d in finding_dicts
-                      if d.get("id") is not None}
     for v in all_vulns:
         info = friendly_for(v["attack_type"])
         v["friendly_title"] = info["friendly"]
@@ -899,26 +889,6 @@ def results(session_id):
         v["found_in_text"] = found_in_text(v.get("parameters") or [])
         n = v.get("finding_count") or 0
         v["tested_text"] = f"tested {n} ways" if n > 1 else ""
-        # Verification steps (2026-12-06): every finding carries the
-        # steps to check it by hand, parameterised from the strongest
-        # finding's own record (URL, payload, stored evidence) and
-        # its top parameter instance. Presentation only — the grouped
-        # data and counts are untouched.
-        _fd = _finding_by_id.get(v.get("top_finding_id")) or {}
-        _inst = v["instances"][0] if v.get("instances") else {}
-        _verify = verification_for({
-            "attack_type": v["attack_type"],
-            "url": _fd.get("url") or v.get("url") or "",
-            "method": _fd.get("method") or v.get("method") or "GET",
-            "parameter": _fd.get("parameter") or _inst.get("parameter") or "",
-            "request_payload": (_fd.get("request_payload")
-                                or _inst.get("payload") or ""),
-            "evidence": _inst.get("evidence") or "",
-            "proof_detail": _fd.get("proof_detail"),
-            "finding_status": v["finding_status"],
-        })
-        v["verify_simple"] = _verify["simple"]
-        v["verify_technical"] = _verify["technical"]
     confirmed_names = confirmed_attack_names(all_vulns)
     confirmed_problems = sum(
         1 for v in all_vulns if v["finding_status"] == "Confirmed")
@@ -958,7 +928,6 @@ def results(session_id):
         total_endpoints=total_endpoints,
         passed_count=passed_count,
         friendly_map=friendly_map(),
-        verification_map=verification_map(),
         confirmed_names=confirmed_names,
         confirmed_problems=confirmed_problems,
         possible_problems=possible_problems,
@@ -1035,25 +1004,32 @@ def finding_detail(finding_id):
             finding.ml_score,
             finding.lstm_score,
         )
-    _proof = _proof_detail(finding) if finding else None
-    _verify = None
-    if finding:
-        _verify = verification_for({
-            "attack_type": finding.attack_type,
-            "url": finding.endpoint.url if finding.endpoint else "",
-            "method": finding.endpoint.method if finding.endpoint else "GET",
-            "parameter": getattr(finding, "parameter", "") or "",
-            "request_payload": getattr(finding, "request_payload", "") or "",
-            "proof_detail": _proof,
-            "finding_status": finding.finding_status,
-        })
     return render_template(
         "report.html",
         finding=finding,
-        proof_detail=_proof,
-        verify_simple=_verify["simple"] if _verify else None,
-        verify_technical=_verify["technical"] if _verify else None,
+        proof_detail=_proof_detail(finding) if finding else None,
+        manual_steps=manual_verify_steps(
+            finding.attack_type,
+            finding.endpoint.url if finding and finding.endpoint else "",
+            getattr(finding, "parameter", "") or "") if finding else [],
     )
+
+
+@dashboard_bp.route("/finding")
+def finding_latest():
+    """Sidebar Finding Detail: most serious finding, or an honest empty state."""
+    order = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
+    best = None
+    for sess in _visible_sessions()[:10]:
+        for f in get_session_findings(sess.id):
+            rank = (0 if f.finding_status == "Confirmed" else 1,
+                    order.get(severity_key(f.severity), 4), -(f.risk_score or 0))
+            if best is None or rank < best[0]:
+                best = (rank, f)
+    if best is None:
+        return render_template("report.html", finding=None, proof_detail=None,
+                               manual_steps=[], empty_state=True)
+    return redirect(url_for("dashboard.finding_detail", finding_id=best[1].id))
 
 @dashboard_bp.route("/export/<session_id>")
 def export_report(session_id):
@@ -1352,7 +1328,9 @@ def my_account():
 @dashboard_bp.route("/settings")
 @login_required
 def settings():
-    return render_template("settings.html", notice=None,
+    return render_template("settings.html", notice=None, user=_current_user(),
+                           firebase_config=firebase_web_config(),
+                           firebase_configured=firebase_configured(),
                            ai_live=(assistant_engine.engine_mode() == "live"),
                            ai_error=assistant_engine.last_llm_error())
 
@@ -1497,6 +1475,65 @@ def finding_ai_solution(finding_id):
     })
 
 
+
+# ---------------------------------------------------------
+# Admin (saved role, server-checked on every request).
+# Admin manages users/scans only; it never changes scanner
+# behaviour, findings or scores.
+# ---------------------------------------------------------
+
+def admin_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if is_auth_enabled():
+            user = get_user_by_id(session.get("user_id"))
+            if user is None or getattr(user, "role", "user") != "admin" or getattr(user, "disabled", False):
+                abort(403)
+            session["is_admin"] = True
+        return f(*args, **kwargs)
+    return decorated
+
+
+@dashboard_bp.route("/admin")
+@admin_required
+def admin_overview():
+    users = list_users()
+    scans = get_all_sessions(limit=200)
+    return render_template("admin.html", section="overview", users=users, scans=scans,
+                           total_users=len(users),
+                           active_users=sum(1 for u in users if not getattr(u, "disabled", False)),
+                           admins=sum(1 for u in users if getattr(u, "role", "user") == "admin"),
+                           total_scans=len(scans))
+
+
+@dashboard_bp.route("/admin/users")
+@admin_required
+def admin_users():
+    return render_template("admin.html", section="users", users=list_users(), scans=[])
+
+
+@dashboard_bp.route("/admin/users/<user_id>/toggle-disabled", methods=["POST"])
+@admin_required
+def admin_toggle_disabled(user_id):
+    target = get_user_by_id(user_id)
+    if target is not None and str(target.id) != str(session.get("user_id")):
+        set_user_disabled(target.id, not bool(getattr(target, "disabled", False)))
+    return redirect(url_for("dashboard.admin_users"))
+
+
+@dashboard_bp.route("/admin/scans")
+@admin_required
+def admin_scans():
+    return render_template("admin.html", section="scans", users=[], scans=get_all_sessions(limit=200))
+
+
+@dashboard_bp.route("/admin/scans/<session_id>/delete", methods=["POST"])
+@admin_required
+def admin_delete_scan(session_id):
+    delete_session(session_id)
+    return redirect(url_for("dashboard.admin_scans"))
+
+
 # ---------------------------------------------------------
 # Public pages (no login required)
 # ---------------------------------------------------------
@@ -1516,9 +1553,9 @@ def docs():
     return render_template("docs.html", active_page="docs")
 
 
-@dashboard_bp.route("/pricing")
-def pricing():
-    return render_template("pricing.html", active_page="pricing")
+@dashboard_bp.route("/why-xploiter")
+def why_xploiter():
+    return render_template("why.html", active_page="why")
 
 
 @dashboard_bp.route("/about")
@@ -1586,9 +1623,6 @@ def api_get_session(session_id):
             "lstm_score": f.lstm_score,
             "signature_score": getattr(f, "signature_score", 0.0) or 0.0,
             "recommendation": f.recommendation,
-            # The live results view renders each finding's
-            # verification steps from its own record (2026-12-06).
-            "request_payload": getattr(f, "request_payload", "") or "",
             "response_status": f.response_status,
             "response_size": f.response_size,
             "response_time": f.response_time
@@ -1652,7 +1686,15 @@ def api_trigger_scan():
 
     # Run in the background: return 202 immediately so long scans never hit
     # HTTP timeouts. Poll GET /api/sessions/<id> (scan_status) for completion.
-    session_id = _launch_background_scan(normalized_or_reason, user_id=get_current_user_id())
+    imported_endpoints = None
+    if req_json.get("openapi_spec") is not None:
+        from core.openapi_import import parse_openapi_spec, OpenAPIImportError
+        try:
+            imported_endpoints = parse_openapi_spec(req_json["openapi_spec"], normalized_or_reason)
+        except OpenAPIImportError as exc:
+            return jsonify({"status": "error", "message": str(exc)}), 400
+    launch_kwargs = {"imported_endpoints": imported_endpoints} if imported_endpoints else {}
+    session_id = _launch_background_scan(normalized_or_reason, user_id=get_current_user_id(), **launch_kwargs)
     return jsonify({
         "status": "accepted",
         "message": "Scan started in background; poll the session until scan_status is complete.",

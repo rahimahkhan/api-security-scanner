@@ -343,3 +343,14 @@
         }
     });
 })();
+
+// Reverse-order Back: remember the actual path taken in this tab.
+(function(){try{
+ var key="xploiter-nav-stack",stack=JSON.parse(sessionStorage.getItem(key)||"[]");
+ var here=location.pathname+location.search;
+ if(stack[stack.length-1]!==here){stack.push(here);if(stack.length>30)stack=stack.slice(-30);sessionStorage.setItem(key,JSON.stringify(stack));}
+ var btn=document.getElementById("app-back");
+ if(btn){var prev=stack.length>1?stack[stack.length-2]:null;
+  btn.textContent="\u2190 Back"+(prev?"":" to Dashboard");
+  btn.addEventListener("click",function(){stack.pop();sessionStorage.setItem(key,JSON.stringify(stack));location.href=prev||"/dashboard";});}
+}catch(e){}})();

@@ -22,7 +22,7 @@
 
 {% if proof_detail %}
 <div class="card mb-2">
-    <h3>Proof</h3>
+    <h3>Proof viewer</h3>
     <dl class="kv">
         <dt>Baseline</dt><dd>{{ proof_detail.baseline or 'No baseline recorded' }}</dd>
         <dt>Test</dt><dd><code>{{ proof_detail.test.method }} {{ proof_detail.test.endpoint }}</code>{% if proof_detail.test.payload %}<br><code>{{ proof_detail.test.payload }}</code>{% endif %}</dd>
@@ -35,35 +35,14 @@
 </div>
 {% endif %}
 
-{% if verify_simple %}
 <div class="card mb-2">
-    <h3>Verify it yourself</h3>
-    <div class="verify-block verify-block-flat">
-        {% if verify_simple.note %}<p class="verify-note">{{ verify_simple.note }}</p>{% endif %}
-        <ol class="verify-steps">
-            {% for step in verify_simple.steps %}<li>{{ step }}</li>{% endfor %}
-        </ol>
-        <p class="verify-line"><strong>You will see:</strong> {{ verify_simple.expected }}</p>
-        <p class="verify-line"><strong>If the site were safe:</strong> {{ verify_simple.safe }}</p>
-    </div>
-    {% if verify_technical %}
-    <details class="tech-details">
-        <summary>Reproduction (technical)</summary>
-        <div class="verify-block verify-block-flat">
-            {% if verify_technical.note %}<p class="verify-note">{{ verify_technical.note }}</p>{% endif %}
-            <ol class="verify-steps">
-                {% for step in verify_technical.steps %}<li>{{ step }}</li>{% endfor %}
-            </ol>
-            <p class="verify-line"><strong>Expected:</strong> {{ verify_technical.expected }}</p>
-            <p class="verify-line"><strong>Safe control:</strong> {{ verify_technical.safe }}</p>
-        </div>
-    </details>
-    {% endif %}
+    <h3>Steps to verify manually</h3>
+    <p class="text-muted">Use only a target and test account you are authorized to test. Prefer staging where possible.</p>
+    <ol>{% for step in manual_steps %}<li>{{ step }}</li>{% endfor %}</ol>
 </div>
-{% endif %}
 
 <div class="card mb-2">
-    <h3>Detection layers</h3>
+    <h3>Score breakdown</h3>
     <p class="text-muted" style="font-size:0.82rem;">Real per-layer points recorded for this finding — never derived from the total score.</p>
     {% set sig_pts = (finding.signature_score or 0.0) | round(2) %}
     {% set ml_pts = (finding.ml_score or 0.0) | round(2) %}
@@ -106,7 +85,8 @@
     </dl>
 </div>
 {% else %}
-<div class="card"><p>Finding detail record not found.</p></div>
+<div class="card"><h3>No finding yet</h3><p>Run a scan first — the most serious finding will open here with its proof, manual verification steps and fix guidance.</p>
+<p><a class="btn btn-primary" href="{{ url_for('dashboard.new_scan') }}">Start a scan</a></p></div>
 {% endif %}
 <script src="{{ url_for('static', filename='js/ai-solution.js') }}" defer></script>
 {% endblock %}

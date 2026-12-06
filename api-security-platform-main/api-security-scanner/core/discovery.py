@@ -97,7 +97,7 @@ class EndpointDiscovery:
     ]
 
     def __init__(self, base_url: str, timeout: float = 10.0, max_depth: int = 3,
-                 progress_callback=None):
+                 progress_callback=None, imported_endpoints=None):
         parsed_input = urlparse(base_url)
         normalized_input_path = parsed_input.path
         if normalized_input_path.endswith("/."):
@@ -119,7 +119,7 @@ class EndpointDiscovery:
         self.timeout = timeout
         self.max_depth = max_depth
         self.visited_urls: Set[str] = set()
-        self.discovered_endpoints: List[Dict[str, str]] = []
+        self.discovered_endpoints: List[Dict[str, str]] = list(imported_endpoints or [])
         # Optional hook called as progress_callback(pages_crawled, endpoints_found)
         # so long crawls can report live progress (e.g. the dashboard ETA banner).
         self.progress_callback = progress_callback

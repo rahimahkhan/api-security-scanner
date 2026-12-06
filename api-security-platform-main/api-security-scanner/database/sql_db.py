@@ -692,3 +692,29 @@ def find_expired_session_ids(cutoff, limit: int = 100) -> list:
         return [r[0] for r in rows]
     finally:
         db.close()
+
+
+def list_users(limit=200):
+    db = SessionLocal()
+    try:
+        users = db.query(User).order_by(User.created_at.desc()).limit(limit).all()
+        for u in users: db.expunge(u)
+        return users
+    finally: db.close()
+
+def set_user_role(user_id, role) -> bool:
+    if role not in ("user", "admin"): return False
+    db = SessionLocal()
+    try:
+        u = db.query(User).filter(User.id == user_id).first()
+        if not u: return False
+        u.role = role; db.commit(); return True
+    finally: db.close()
+
+def set_user_disabled(user_id, disabled) -> bool:
+    db = SessionLocal()
+    try:
+        u = db.query(User).filter(User.id == user_id).first()
+        if not u: return False
+        u.disabled = bool(disabled); db.commit(); return True
+    finally: db.close()

@@ -610,30 +610,8 @@ table.data tbody tr:hover { background: var(--card-2); }
 /* ---------- Auth pages (dark, per wireframe) ---------- */
 .auth-page {
     min-height: 100vh; display: flex; flex-direction: column;
-    position: relative; isolation: isolate;
-    background: linear-gradient(180deg, #101c38 0%, #0d1526 55%, #0b1220 100%);
-    color: #e8edf7; font-family: var(--font);
+    background: #0d1526; color: #e8edf7; font-family: var(--font);
     padding: 1rem 1rem 2rem;
-}
-/* Blurred homepage backdrop (2026-12-06): the auth card used to open
-   on a flat blank background. Behind it now sits a full-viewport,
-   dimmed evocation of the homepage hero — the site's own navy +
-   royal-blue glows and a giant blurred X mark — built purely from
-   CSS gradients and the brand glyph: no iframe, no image assets, no
-   extra requests. The card itself is opaque white, so form contrast
-   is exactly what it was. */
-.auth-page::before {
-    content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
-    background:
-        radial-gradient(58rem 30rem at 50% -6rem, rgba(37, 99, 235, 0.38), rgba(37, 99, 235, 0) 62%),
-        radial-gradient(40rem 26rem at 88% 108%, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0) 65%),
-        radial-gradient(34rem 22rem at 6% 96%, rgba(37, 99, 235, 0.16), rgba(37, 99, 235, 0) 65%);
-}
-.auth-page::after {
-    content: "X"; position: fixed; z-index: -1; pointer-events: none;
-    right: -6vmin; top: 6vh;
-    font-family: var(--font); font-weight: 800; font-size: 58vmin; line-height: 1;
-    color: rgba(96, 165, 250, 0.13); filter: blur(26px);
 }
 .auth-top { display: flex; align-items: center; justify-content: space-between; max-width: 900px; width: 100%; margin: 0 auto 1.5rem; }
 .auth-top a.back-home { color: #7ea4f5; font-size: 0.92rem; font-weight: 600; }
@@ -703,13 +681,6 @@ table.data tbody tr:hover { background: var(--card-2); }
 [data-theme="light"] .auth-top a.back-home { color: #2563eb; }
 [data-theme="light"] .auth-top .theme-toggle { color: #475569; }
 [data-theme="light"] .auth-foot { color: #64748b; }
-[data-theme="light"] .auth-page::before {
-    background:
-        radial-gradient(58rem 30rem at 50% -6rem, rgba(37, 99, 235, 0.20), rgba(37, 99, 235, 0) 62%),
-        radial-gradient(40rem 26rem at 88% 108%, rgba(56, 189, 248, 0.10), rgba(56, 189, 248, 0) 65%),
-        radial-gradient(34rem 22rem at 6% 96%, rgba(37, 99, 235, 0.10), rgba(37, 99, 235, 0) 65%);
-}
-[data-theme="light"] .auth-page::after { color: rgba(37, 99, 235, 0.10); }
 
 /* ---------- Scan progress banner (results page) ---------- */
 .scan-progress-banner .progress-bar { height: 10px; background: var(--bg-soft); border-radius: 999px; overflow: hidden; margin-top: 0.7rem; }
@@ -1025,22 +996,53 @@ html[data-results-view="technical"] .simple-only { display: none !important; }
 }
 .plain-sentence-line { display: block; font-size: 0.85rem; color: var(--text-2); margin-top: 0.15rem; }
 .found-in-line { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
-/* Verification steps (2026-12-06): one clean block per finding —
-   numbered steps, one expected-output line, one safe-contrast line.
-   Block layout only, so it stays readable at ~360px. */
-.verify-block {
-    margin-top: 0.6rem; padding: 0.65rem 0.8rem;
-    border: 1px solid var(--border); border-radius: 10px;
-    background: var(--card); overflow-wrap: anywhere;
-}
-.verify-block-flat { margin-top: 0; border: none; padding: 0; background: transparent; }
-.verify-title { font-size: 0.82rem; font-weight: 700; color: var(--text); margin: 0 0 0.4rem; }
-.verify-note { font-size: 0.82rem; color: var(--muted); margin: 0 0 0.4rem; }
-.verify-steps { margin: 0 0 0.45rem 1.15rem; font-size: 0.86rem; color: var(--text-2); }
-.verify-steps li { margin-bottom: 0.28rem; }
-.verify-steps li:last-child { margin-bottom: 0; }
-.verify-line { font-size: 0.86rem; color: var(--text-2); margin: 0.3rem 0 0; }
-.live-verify { margin: 0.45rem 0 0.2rem; }
 @media (max-width: 720px) {
     .live-finding-flex { gap: 0.45rem; }
+}
+
+/* ===== Finalized prototype (blue pattern) ===== */
+:root{--blue:#1d4ed8;--blue-dark:#1e40af;--navy:#0a101d;--navy-2:#14213d}
+[data-theme="dark"]{--bg:#0a101d;--bg-soft:#101a2e;--card:#14213d;--card-2:#1b2540;--text:#fff;--text-2:#e8ecf5;--muted:#c7d3df;--border:#33475e;--border-strong:#526a86;--blue-soft:#14213d;--input-bg:#0f1e2e;--sidebar-bg:#0a101d;--sidebar-active:#1d4ed8}
+a{color:#1d4ed8}[data-theme="dark"] a{color:#93c5fd}
+.logo,.wordmark.logo{color:#1d4ed8!important;font-weight:800;letter-spacing:0;font-size:1.25rem}
+.public-nav .links a,.public-nav .login-link,.btn,.sidebar a,table tbody tr{border-radius:10px}
+.public-nav .links a:hover,.public-nav .login-link:hover{background:var(--blue-soft);text-decoration:none}
+[data-theme="dark"] .public-nav .links a:hover,[data-theme="dark"] .public-nav .login-link:hover{color:#fff}
+.mobile-only{display:none}.burger.dots{display:none;background:none;border:0;color:var(--text);font-size:1.5rem;cursor:pointer;padding:.3rem .6rem;border-radius:10px}
+.hero-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:2.5rem;align-items:center}
+.hero-proof{display:flex;gap:1.5rem;flex-wrap:wrap;margin-top:1.5rem}.hero-proof span{display:flex;flex-direction:column;color:var(--muted)}
+.section{padding:3rem 0}.section.alt{background:var(--bg-soft);border-radius:16px;padding:3rem 1.5rem}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:2.5rem;align-items:start}
+.feature-list{list-style:none;display:grid;gap:1rem}.feature-list li{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:1rem}
+.steps{list-style:none;display:grid;gap:1rem}.steps li{display:flex;gap:1rem;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:1rem}
+.steps .n{font-weight:800;color:#1d4ed8}[data-theme="dark"] .steps .n{color:#93c5fd}
+.screen-frame{background:var(--card);border:1px solid var(--border-strong);border-radius:14px;box-shadow:var(--shadow);padding:.7rem;transform:rotate(-1deg)}
+.screen-frame.tilt-right{transform:rotate(1deg)}.screen-frame.tilt-left{transform:rotate(-1deg)}
+.screen-frame img{width:100%;height:auto;display:block;border-radius:8px}
+.screen-title{display:flex;align-items:center;gap:.6rem;padding:.35rem .4rem .7rem;color:var(--text)}
+.screen-dots{display:inline-flex;gap:5px}.screen-dots i{width:9px;height:9px;border-radius:50%;background:#94a3b8;display:block}
+.screen-frame figcaption{color:var(--text-2);padding:.7rem .4rem .3rem;font-size:.9rem}
+.screen-body{background:var(--card-2);border-radius:8px;padding:1rem;color:var(--text)}
+.quote{font-size:clamp(1.8rem,4vw,3rem);font-weight:800;line-height:1.2;margin:1rem 0 2rem}
+.faq details{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:1rem;margin:.7rem 0}
+.faq summary{cursor:pointer;font-weight:700;color:var(--text)}
+.footer-col span{display:block;color:inherit;padding:.18rem 0}
+[data-theme="light"] .public-footer{background:#e9eef2;color:#33475e}
+[data-theme="dark"] .public-footer{background:#08111a;color:#c7d3df}
+.public-footer a{color:inherit}
+.sidebar-foot{margin-top:auto;padding:.8rem;border-top:1px solid var(--border);color:var(--text-2);font-size:.88rem;word-break:break-all}
+.sidebar a.active{color:#fff}
+table td .btn,table td .btn-sm{white-space:nowrap;margin:2px}
+tbody tr:hover .btn,tbody tr:hover .btn-sm,tbody tr:hover button{background:#fff!important;color:#1d4ed8!important;border:2px solid #fff!important}
+tbody tr:hover .btn:hover,tbody tr:hover .btn-sm:hover{background:#0f1e2e!important;color:#fff!important}
+.back-btn{background:none;border:1px solid var(--border-strong);color:var(--text);border-radius:10px;padding:.4rem .8rem;cursor:pointer;font-family:inherit}
+.app-topbar .back-btn{color:#fff;border-color:#526a86}
+@media(max-width:900px){.hero-grid,.split{grid-template-columns:1fr}}
+@media(max-width:760px){
+ .public-nav .links{display:none;position:absolute;top:60px;right:12px;flex-direction:column;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:.6rem;box-shadow:var(--shadow);z-index:300;min-width:190px}
+ .public-nav .links.open{display:flex}.mobile-only{display:block}.burger.dots{display:block}
+ .public-nav .cta-row .login-link,.public-nav .cta-row .btn{display:none}
+ .public-nav{position:relative}
+ table{min-width:780px}.table-wrap,.tbl{overflow-x:auto}
+ .footer-grid{grid-template-columns:1fr 1fr}
 }

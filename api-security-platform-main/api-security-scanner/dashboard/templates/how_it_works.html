@@ -1,45 +1,15 @@
 {% extends "base_public.html" %}
-
 {% block title %}How it works — Xploiter{% endblock %}
-
 {% block content %}
-<div class="text-center" style="max-width:640px; margin:0 auto;">
-    <h1 style="font-size:2.4rem; font-weight:800; margin-bottom:0.6rem;">How Xploiter works</h1>
-    <p class="text-muted" style="font-size:1.05rem;">From target to a short, ranked fix list in four steps.</p>
+<div class="page"><h1>How Xploiter works</h1>
+<p class="lead">Add a target you are authorized to test, let the scan discover and probe its endpoints, then review findings graded by proof.</p>
+<div class="feature-grid">
+<div class="card"><div class="step-num">1</div><h3>Discover</h3><p>Enter the API URL, confirm authorization, and optionally add authentication. Exposed OpenAPI/Swagger specifications are read automatically.</p></div>
+<div class="card"><div class="step-num">2</div><h3>Scan</h3><p>Endpoints are discovered and tested with the vulnerability checks. Findings arrive live.</p></div>
+<div class="card"><div class="step-num">3</div><h3>Confirm and Report</h3><p>Confirmed findings include a proof record. Severity and confidence are shown separately, and PDF, JSON, HTML and SARIF reports are available.</p></div>
 </div>
-
-<div class="steps-grid">
-    <div class="card">
-        <div class="step-num">1</div>
-        <h3>Add your target</h3>
-        <p class="text-muted" style="font-size:0.9rem;">Enter your API base URL and confirm you are authorized to test it.</p>
-        <img class="step-shot" src="{{ url_for('static', filename='img/how/step1-target.png') }}" alt="New scan form with target URL field">
-    </div>
-    <div class="card">
-        <div class="step-num">2</div>
-        <h3>Add auth and API spec</h3>
-        <p class="text-muted" style="font-size:0.9rem;">Optionally add a token or API key for protected endpoints.</p>
-        <img class="step-shot" src="{{ url_for('static', filename='img/how/step2-auth.png') }}" alt="Authentication options on the new scan form">
-    </div>
-    <div class="card">
-        <div class="step-num">3</div>
-        <h3>The scan runs</h3>
-        <p class="text-muted" style="font-size:0.9rem;">Active probes and passive checks run with an endpoint budget and bounded concurrency.</p>
-        <img class="step-shot" src="{{ url_for('static', filename='img/how/step3-progress.png') }}" alt="Live scan progress with stop button">
-    </div>
-    <div class="card">
-        <div class="step-num">4</div>
-        <h3>Fix the top risks</h3>
-        <p class="text-muted" style="font-size:0.9rem;">Findings are merged per endpoint and ranked. Export as PDF, JSON, HTML, or SARIF.</p>
-        <img class="step-shot" src="{{ url_for('static', filename='img/how/step4-toprisks.png') }}" alt="Dashboard top risky endpoints">
-    </div>
-</div>
-
-<div class="safe-banner">
-    <div>
-        <h3 style="margin-bottom:0.3rem;">Safe by design</h3>
-        <p class="text-muted" style="font-size:0.92rem;">Only scan APIs you own or are authorized to test. Ownership verification is required for external targets.</p>
-    </div>
-    <a class="btn btn-primary" href="{{ url_for('dashboard.signup') }}">Get Started</a>
+<div class="card"><h3>Interface · Scanner Engine · Database · Target API</h3>
+<p>The interface collects the authorized target, the scanner engine discovers and tests endpoints on the target API, proof verification grades each finding, and results are stored for your dashboard and reports.</p></div>
+<p class="form-help">Some probes can change state on the target. Scan staging first where possible, and only scan targets you are authorized to test.</p>
 </div>
 {% endblock %}

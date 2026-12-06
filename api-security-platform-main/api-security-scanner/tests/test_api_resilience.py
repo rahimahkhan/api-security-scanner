@@ -87,20 +87,6 @@ def test_api_db_failure_returns_json_503_not_html(app, monkeypatch):
     assert "retry" in body["message"]
 
 
-def test_demo_login_db_failure_returns_json_503(app, monkeypatch):
-    import dashboard.routes as routes
-
-    def boom(uid):
-        raise RuntimeError("firestore unavailable (simulated)")
-
-    monkeypatch.setattr(routes, "get_user_by_firebase_uid", boom)
-    client = app.test_client()
-    resp = client.post("/api/auth/demo", json={})
-    assert resp.status_code == 503
-    assert resp.content_type.startswith("application/json")
-    assert resp.get_json()["status"] == "error"
-
-
 def test_api_session_404_stays_json_404(app, monkeypatch):
     import dashboard.routes as routes
     monkeypatch.setattr(routes, "get_session_for_user",

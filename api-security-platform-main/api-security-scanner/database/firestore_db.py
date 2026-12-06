@@ -360,6 +360,8 @@ def get_or_create_firebase_user(firebase_uid: str, email, username: str,
         "email_lower": (email or "").strip().lower() or None,
         "name": name,
         "avatar_url": avatar_url,
+        "role": "user",
+        "disabled": False,
         "created_at": _now(),
     }
     _, ref = _fs().collection("users").add(data)
@@ -778,6 +780,22 @@ _RESILIENT_OPS = (
     "find_expired_session_ids",
 )
 
+
+
+def list_users(limit=200):
+    docs = list(_fs().collection("users").limit(limit).stream())
+    return [_user_ns(d) for d in docs]
+
+def set_user_role(user_id, role) -> bool:
+    if role not in ("user", "admin"): return False
+    ref = _fs().collection("users").document(str(user_id))
+    if not ref.get().exists: return False
+    ref.update({"role": role}); return True
+
+def set_user_disabled(user_id, disabled) -> bool:
+    ref = _fs().collection("users").document(str(user_id))
+    if not ref.get().exists: return False
+    ref.update({"disabled": bool(disabled)}); return True
 
 def _make_resilient(fn):
     @functools.wraps(fn)

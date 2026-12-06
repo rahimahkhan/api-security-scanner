@@ -1,104 +1,67 @@
 {% extends "base_app.html" %}
-
 {% block title %}Settings — Xploiter{% endblock %}
-
 {% block content %}
-<div class="page-header">
-    <h1>Settings</h1>
-</div>
-
+<div class="page-header"><h1>Settings</h1></div>
 <div class="settings-grid">
-    <div class="card">
-        <h3>Appearance</h3>
-        <label class="radio-row"><input type="radio" name="appearance" value="dark"> Dark</label>
-        <label class="radio-row"><input type="radio" name="appearance" value="light"> Light</label>
-        <label class="radio-row"><input type="radio" name="appearance" value="system"> Match system</label>
-        <p class="form-help">Saved on this device. Severity colors stay the same in both themes.</p>
-    </div>
-
-    <div class="card">
-        <h3>Language and limits</h3>
-        <div class="form-group">
-            <label for="set-language">Language</label>
-            <select id="set-language">
-                <option value="en" selected>English</option>
-                <option value="ur">Urdu</option>
-                <option value="ar">Arabic</option>
-                <option value="es">Spanish</option>
-            </select>
-        </div>
-        <div class="form-group">
-            <label for="set-budget">Endpoint budget</label>
-            <input type="number" id="set-budget" min="1" max="500" placeholder="e.g. 40">
-            <p class="form-help">Stored on this device as a reminder. The server applies its own safety budget per scan.</p>
-        </div>
-        <button class="btn btn-outline" id="save-lang-limits" type="button">Save</button>
-    </div>
-
-    <div class="card">
-        <h3>AI Assistant</h3>
-        <p class="form-help" style="margin-bottom:0.7rem">
-            Status: <strong>{{ "Live AI connected" if ai_live else "Offline mode (built-in guide)" }}</strong>.
-            {% if not ai_live %}For full AI answers, add a <code>GOOGLE_AI_API_KEY</code> (free at aistudio.google.com) or <code>OPENAI_API_KEY</code> environment variable on Render and redeploy.{% endif %}
-            {% if ai_live and ai_error %}<br><span style="color:var(--danger);">Last AI request failed: {{ ai_error }}. Check the key's restrictions in Google AI Studio (no application restrictions) and that the Generative Language API is enabled, then ask again.</span>{% endif %}
-        </p>
-    </div>
-
-    <div class="card">
-        <h3>Notifications</h3>
-        <label class="checkbox-row"><input type="checkbox" id="notif-done" checked> <span>Email when a scan finishes</span></label>
-        <label class="checkbox-row"><input type="checkbox" id="notif-critical"> <span>Alert on new critical findings</span></label>
-        <label class="checkbox-row"><input type="checkbox" id="notif-weekly"> <span>Weekly summary</span></label>
-        <p class="form-help">Preferences are saved on this device.</p>
-    </div>
-
-
-
+ <div class="card"><h3>Account</h3>
+  <p>Username <b>{{ user.username if user else current_username or '' }}</b>{% if user and user.email %} · {{ user.email }}{% endif %}</p>
+  <p class="form-help">Role: {{ (user.role if user else 'user') or 'user' }}</p></div>
+ <div class="card"><h3>Appearance</h3>
+  <label class="radio-row"><input type="radio" name="appearance" value="light"> Light</label>
+  <label class="radio-row"><input type="radio" name="appearance" value="dark"> Dark</label>
+  <p class="form-help">Saved on this device.</p></div>
+ <div class="card"><h3>Security</h3>
+  {% if firebase_configured %}
+  <div class="form-group"><label for="cur-pass">Current password</label><input type="password" id="cur-pass" autocomplete="current-password"></div>
+  <div class="form-group"><label for="new-pass">New password</label><input type="password" id="new-pass" autocomplete="new-password"></div>
+  <button class="btn btn-outline" id="change-pass" type="button">Change password</button>
+  <p class="form-help" id="pass-msg" role="status"></p>
+  {% else %}<p class="form-help">Password change needs Firebase Authentication configured on this server.</p>{% endif %}
+  <p><a href="{{ url_for('dashboard.forgot_password') }}">Forgot password?</a></p></div>
+ <div class="card"><h3>Scan Settings</h3>
+  <div class="form-group"><label for="set-budget">Endpoint budget</label>
+  <input type="number" id="set-budget" min="1" max="300" placeholder="e.g. 40">
+  <p class="form-help">Maximum endpoints tested per scan (server cap applies). Saved on this device and sent with each scan.</p></div>
+  <button class="btn btn-outline" id="save-budget" type="button">Save</button></div>
+ <div class="card"><h3>AI Assistant</h3>
+  <p class="form-help">Status: <strong>{{ "Live AI connected" if ai_live else "Offline mode (built-in guide)" }}</strong>.</p></div>
+ <div class="card"><h3>My Data</h3>
+  <p><a class="btn btn-outline btn-sm" href="{{ url_for('dashboard.export_my_data') }}">Export my data</a></p>
+  <form method="POST" action="{{ url_for('dashboard.delete_my_scans') }}" onsubmit="return confirm('Delete all your scans?')">
+   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+   <button class="btn btn-danger-outline btn-sm" type="submit">Delete my scans</button></form>
+  <form method="POST" action="{{ url_for('dashboard.delete_my_account') }}" onsubmit="return confirm('Delete your account permanently? Type DELETE in the next prompt.') && prompt('Type DELETE to confirm')==='DELETE'">
+   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+   <button class="btn btn-danger-outline btn-sm" type="submit">Delete account</button></form></div>
+</div>
 <script>
-(function () {
-    function lsGet(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
-    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-
-    // Language + endpoint budget (device-local)
-    var lang = document.getElementById("set-language");
-    var budget = document.getElementById("set-budget");
-    if (lang) lang.value = lsGet("xploiter-language", "en");
-    if (budget) budget.value = lsGet("xploiter-endpoint-budget", "");
-    var saveBtn = document.getElementById("save-lang-limits");
-    if (saveBtn) saveBtn.addEventListener("click", function () {
-        lsSet("xploiter-language", lang.value);
-        lsSet("xploiter-endpoint-budget", budget.value);
-        saveBtn.textContent = "Saved ✓";
-        setTimeout(function () { saveBtn.textContent = "Save"; }, 1500);
-    });
-
-    // Appearance radios: reflect the actual active theme, not a default.
-    function currentThemeChoice() {
-        try { return localStorage.getItem("xploiter-theme") || "light"; } catch (e) { return "light"; }
-    }
-    function applyThemeChoice(choice) {
-        var theme = choice;
-        if (choice === "system") {
-            theme = (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
-        }
-        document.documentElement.setAttribute("data-theme", theme || "light");
-        try { localStorage.setItem("xploiter-theme", choice); } catch (e) {}
-    }
-    var radios = document.querySelectorAll('input[name="appearance"]');
-    var current = currentThemeChoice();
-    radios.forEach(function (r) {
-        r.checked = (r.value === current);
-        r.addEventListener("change", function () { if (r.checked) applyThemeChoice(r.value); });
-    });
-
-    // Notification checkboxes (device-local)
-    [["notif-done", "1"], ["notif-critical", "0"], ["notif-weekly", "0"]].forEach(function (pair) {
-        var el = document.getElementById(pair[0]);
-        if (!el) return;
-        el.checked = lsGet("xploiter-" + pair[0], pair[1]) === "1";
-        el.addEventListener("change", function () { lsSet("xploiter-" + pair[0], el.checked ? "1" : "0"); });
-    });
-});
+(function(){
+ function lsGet(k,d){try{var v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}}
+ function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+ var budget=document.getElementById("set-budget");
+ if(budget)budget.value=lsGet("xploiter-endpoint-budget","");
+ var save=document.getElementById("save-budget");
+ if(save)save.addEventListener("click",function(){lsSet("xploiter-endpoint-budget",budget.value);save.textContent="Saved ✓";setTimeout(function(){save.textContent="Save"},1500)});
+ var current=lsGet("xploiter-theme","light");
+ document.querySelectorAll('input[name="appearance"]').forEach(function(r){
+  r.checked=(r.value===current);
+  r.addEventListener("change",function(){if(r.checked){document.documentElement.setAttribute("data-theme",r.value);lsSet("xploiter-theme",r.value)}});
+ });
 })();
 </script>
+{% if firebase_configured %}
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+firebase.initializeApp({{ firebase_config | tojson }});
+document.getElementById("change-pass").addEventListener("click",function(){
+ var msg=document.getElementById("pass-msg"),user=firebase.auth().currentUser;
+ if(!user){msg.textContent="Sign in again, then change your password.";return}
+ var cred=firebase.auth.EmailAuthProvider.credential(user.email,document.getElementById("cur-pass").value);
+ user.reauthenticateWithCredential(cred).then(function(){return user.updatePassword(document.getElementById("new-pass").value)})
+ .then(function(){msg.textContent="Password changed."})
+ .catch(function(){msg.textContent="Could not change password. Check your current password and the new password rules."});
+});
+</script>
+{% endif %}
 {% endblock %}

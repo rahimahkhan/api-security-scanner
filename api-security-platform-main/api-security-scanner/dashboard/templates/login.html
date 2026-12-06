@@ -22,12 +22,11 @@
 <body class="auth-page">
 <div class="auth-top">
     <a class="back-home" href="{{ url_for('dashboard.landing') }}">&larr; Back to home</a>
-    <button class="theme-toggle" id="theme-toggle" type="button">Theme: Dark / Light</button>
 </div>
 
 <div class="auth-brand">
     <div class="x-logo">X</div>
-    <h1>XPLOITER</h1>
+    <h1>Xploiter</h1>
     <p>Find API vulnerabilities before attackers do.</p>
 </div>
 
@@ -36,7 +35,7 @@
     <p class="sub">Log in to run scans and review your results.</p>
 
     <div class="error" id="error-box" style="display:none"></div>
-    <div class="message" id="info-box" style="display:none"></div>
+    <div class="message" id="info-box" {% if not registered %}style="display:none"{% endif %}>{% if registered %}Account created. Log in with the same username, email and password.{% endif %}</div>
 
     {% if not firebase_configured %}
     <div class="error">Sign-in isn't set up on this server yet — the administrator needs to configure Firebase Authentication.</div>
@@ -76,12 +75,6 @@
     </script>
     {% endif %}
 
-    {% if demo_configured %}
-    <div class="divider">or</div>
-    <button class="btn btn-outline btn-block" id="demo-btn" type="button">Try the demo account</button>
-    <p class="form-help" style="text-align:center">One click — explore Xploiter with a shared demo login.</p>
-    {% endif %}
-
     <p class="switch">New to Xploiter? <a href="{{ url_for('dashboard.signup') }}">Create an account</a></p>
 </div>
 
@@ -111,8 +104,6 @@ function showError(msg) {
 function setBusy(busy) {
     document.getElementById("login-btn").disabled = busy;
     document.getElementById("google-btn").disabled = busy;
-    var demoBtn = document.getElementById("demo-btn");
-    if (demoBtn) demoBtn.disabled = busy;
     document.getElementById("login-btn").textContent = busy ? "Logging in…" : "Log in";
 }
 
@@ -148,7 +139,7 @@ function friendlyAuthError(err) {
     if (code === "auth/too-many-requests") return "Too many attempts — please try again later.";
     if (code === "auth/popup-closed-by-user") return "Google sign-in was closed before finishing.";
     if (code === "auth/cancelled-popup-request") return "Please finish the Google sign-in popup first.";
-    if (code === "auth/operation-not-allowed") return "Google sign-in isn't enabled for this app — use email/password or the demo account.";
+    if (code === "auth/operation-not-allowed") return "Google sign-in isn't enabled for this app — use email/password.";
     if (code === "auth/invalid-action") return "That sign-in link is no longer valid — please try again.";
     if (code === "auth/network-request-failed") return "Network problem during sign-in — check your connection and try again.";
     if (code === "auth/timeout") return "Google sign-in took too long and was stopped — please try again.";
@@ -232,37 +223,6 @@ document.getElementById("google-btn").addEventListener("click", function () {
 });
 </script>
 {% endif %}
-{% if demo_configured %}
-<script>
-// Built-in demo login (development period): standalone on purpose — it must
-// work even when Firebase sign-in is unavailable. The server opens a session
-// for the shared demo account directly; no credentials are involved.
-document.getElementById("demo-btn").addEventListener("click", function () {
-    var btn = document.getElementById("demo-btn");
-    var box = document.getElementById("error-box");
-    btn.disabled = true;
-    fetch("/api/auth/demo", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({next: {{ next_url | tojson }}})
-    })
-        .then(function (resp) { return resp.json(); })
-        .then(function (data) {
-            if (data.status === "ok") {
-                window.location.href = data.redirect || "/";
-            } else {
-                btn.disabled = false;
-                box.textContent = data.message || "Demo sign-in is unavailable right now.";
-                box.style.display = "block";
-            }
-        })
-        .catch(function () {
-            btn.disabled = false;
-            box.textContent = "Could not reach the server — please try again.";
-            box.style.display = "block";
-        });
-});
-</script>
-{% endif %}
+
 </body>
 </html>

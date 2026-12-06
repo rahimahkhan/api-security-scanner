@@ -62,10 +62,10 @@ def _cleanup_user(user):
 def test_public_pages_return_200():
     client = _app().test_client()
     pages = {
-        "/landing": b"Find API vulnerabilities before attackers do",
+        "/landing": b"Find API vulnerabilities. Confirm them with proof.",
+        "/why-xploiter": b"Why Xploiter",
         "/how-it-works": b"How Xploiter works",
         "/docs": b"Getting started",
-        "/pricing": b"Pricing plans",
         "/about": b"About Xploiter",
         "/contact": b"Contact us",
     }
@@ -78,7 +78,7 @@ def test_public_pages_return_200():
 def test_public_pages_need_no_login():
     app = _app(auth=True)
     client = app.test_client()
-    for path in ("/landing", "/docs", "/pricing"):
+    for path in ("/landing", "/docs", "/why-xploiter"):
         res = client.get(path)
         assert res.status_code == 200, path
 
@@ -98,7 +98,7 @@ def test_app_pages_are_public_when_logged_out():
         assert res.status_code == 200, path
     # ...but the front door still renders the landing page.
     res = client.get("/")
-    assert b"Find API vulnerabilities before attackers do" in res.data
+    assert b"Find API vulnerabilities. Confirm them with proof." in res.data
     # Guest banner shows on the dashboard for logged-out visitors.
     res = client.get("/dashboard")
     assert b"browsing as a guest" in res.data
@@ -127,12 +127,12 @@ def test_app_pages_render_for_users():
     markers = {
         "/dashboard": b"Top 5 risky endpoints",
         "/new-scan": b"https://api.example.com",
-        "/": b"Find API vulnerabilities before attackers do",
+        "/": b"Find API vulnerabilities. Confirm them with proof.",
         "/history": b"Scan history",
         "/targets": b"Every API you have scanned",
         "/reports": b"Download the report for any finished scan",
         "/notifications": b"Mark all as read",
-        "/settings": b"Notifications",
+        "/settings": b"Appearance",
         "/vuln-guide": b"Vulnerability guide",
         "/ai-assistant": b"AI Assistant",
     }
@@ -145,7 +145,7 @@ def test_app_pages_render_for_users():
 def test_app_shell_chrome_present():
     client = _app().test_client()
     res = client.get("/dashboard")
-    assert b"XPLOITER" in res.data
+    assert b"Xploiter" in res.data
     assert b"bottom-tabs" in res.data  # phone tab bar
     assert b"more-sheet" in res.data  # More slide-up menu
     assert b"xploiter-theme" in res.data  # theme system

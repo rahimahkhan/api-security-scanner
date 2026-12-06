@@ -17,7 +17,7 @@
             <div class="form-group">
                 <label for="target_url">Target API base URL</label>
                 <input type="url" id="target_url" name="target_url" placeholder="https://api.example.com" required>
-                <p class="form-help">Every scan runs the complete pipeline: active probes, passive checks, and safety limits.</p>
+                <p class="form-help">Every scan runs the complete pipeline: active probes, passive checks, and safety limits. Some probes can change state on the target — scan staging first where possible.</p>
             </div>
 
             <div class="form-group">
@@ -30,11 +30,17 @@
                 </select>
                 <div class="auth-fields" id="auth-fields">
                     <label for="auth_value">Token value</label>
-                    <input type="text" id="auth_value" name="auth_value" placeholder="Paste the token or key" autocomplete="off">
+                    <input type="password" id="auth_value" name="auth_value" placeholder="Paste the token or key" autocomplete="off">
                     <p class="form-help">Sent with every probe request. Never stored — used for this scan only.</p>
                 </div>
             </div>
 
+            <div class="form-group">
+                <label for="openapi_file">OpenAPI / Swagger import (optional)</label>
+                <input type="file" id="openapi_file" name="openapi_file" accept=".json,.yaml,.yml">
+                <p class="form-help">Providing a specification gives the scanner your endpoint list up front, so coverage is more complete. Endpoints are scanned on the target above.</p>
+            </div>
+            <input type="hidden" name="endpoint_budget" id="endpoint_budget">
             <label class="checkbox-row">
                 <input type="checkbox" name="authorized" value="yes" required>
                 <span>I am authorized to test this target</span>
@@ -53,6 +59,7 @@
         // round-trip can take seconds — without this the click looked dead.
         (function () {
             var form = document.getElementById("scan-form");
+            try { document.getElementById("endpoint_budget").value = localStorage.getItem("xploiter-endpoint-budget") || ""; } catch (e) {}
             if (!form) { return; }
             form.addEventListener("submit", function () {
                 var btn = document.getElementById("start-scan-btn");

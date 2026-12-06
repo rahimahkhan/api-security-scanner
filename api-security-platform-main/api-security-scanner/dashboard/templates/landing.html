@@ -1,37 +1,45 @@
 {% extends "base_public.html" %}
-
-{% block title %}Xploiter — Find API vulnerabilities before attackers do{% endblock %}
-
+{% block title %}Xploiter — Find API vulnerabilities. Confirm them with proof.{% endblock %}
 {% block content %}
-<div class="hero hero-centered">
-    <div class="kicker">API SECURITY SCANNER</div>
-    <h1>Find API vulnerabilities before attackers do</h1>
-    <p class="lead">Scan your own APIs against the OWASP API Top 10 and get a short, ranked list of what to fix first.</p>
-    <div class="btn-row">
-        <a class="btn btn-primary" href="{{ url_for('dashboard.signup') }}">Get Started</a>
-    </div>
+<div class="hero hero-grid">
+  <div><div class="kicker">API SECURITY SCANNER</div>
+  <h1>Find API vulnerabilities. Confirm them with proof.</h1>
+  <p class="lead">Xploiter scans the API you are authorized to test, then separates findings backed by a proof record from findings that only look suspicious.</p>
+  <div class="btn-row"><a class="btn btn-primary" href="{{ url_for('dashboard.login') }}">Get Started</a></div>
+  <div class="hero-proof"><span><b>16</b>vulnerability checks</span><span><b>Proof record</b>on every Confirmed finding</span><span><b>4 formats</b>PDF · JSON · HTML · SARIF</span></div></div>
+  {# Screenshot slot: replace this image with Rahimah's own Dashboard screenshot. Feature preview only — never a visitor's results. #}
+  <figure class="screen-frame"><div class="screen-title"><span class="screen-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>Dashboard</b></div>
+  <img src="{{ url_for('static', filename='img/how/step4-toprisks.png') }}" alt="Xploiter Dashboard screen">
+  <figcaption>Dashboard — endpoints, findings and severity at a glance</figcaption></figure>
 </div>
-
-<div class="feature-grid" id="features">
-    <div class="card feature-card">
-        <h3>Active probes</h3>
-        <p>SQLi, XSS, BOLA, LFI and more</p>
-    </div>
-    <div class="card feature-card">
-        <h3>Passive checks</h3>
-        <p>Headers, CORS, data leakage</p>
-    </div>
-    <div class="card feature-card">
-        <h3>Safe scanning</h3>
-        <p>Endpoint budget, authorized targets only</p>
-    </div>
-    <div class="card feature-card">
-        <h3>Export reports</h3>
-        <p>PDF, JSON, HTML, SARIF</p>
-    </div>
-</div>
-
-<div class="owasp-strip">
-    <strong>OWASP API Top 10 coverage:</strong> BOLA · Broken Authentication · BOPLA · Resource Consumption · BFLA · Business Flow Abuse · SSRF · Security Misconfiguration · Inventory Management · Unsafe Consumption
-</div>
+<div class="section split"><div><div class="kicker">WHAT IT DOES</div><h2>Coverage you can see, findings you can check</h2>
+<p class="lead">Xploiter discovers your API endpoints, tests them, and lists every endpoint with its outcome. Nothing is hidden behind a single score.</p></div>
+<ul class="feature-list">
+<li><b>Endpoint inventory</b><br>Every discovered endpoint, its method and whether a finding was raised.</li>
+<li><b>Authenticated scanning</b><br>Add a bearer token, API key or cookie so protected endpoints are tested too.</li>
+<li><b>OpenAPI discovery</b><br>If your API exposes an OpenAPI/Swagger specification, Xploiter reads its endpoint list for more complete coverage.</li>
+</ul></div>
+<div class="section alt split"><div><div class="kicker">HOW IT WORKS</div><h2>From target to trusted report</h2>
+<p class="lead">Authorization comes first. The scan cannot start until you confirm you are allowed to test the target.</p></div>
+<ol class="steps"><li><span class="n">01</span><div><b>Add your target</b><br>Enter the API URL and confirm you are authorized to test it.</div></li>
+<li><span class="n">02</span><div><b>Scan runs</b><br>Endpoints are discovered and tested while findings arrive live.</div></li>
+<li><span class="n">03</span><div><b>Fix what is real</b><br>Review proof-backed findings and download your report.</div></li></ol></div>
+<div class="section"><div class="kicker">PROOF, NOT NOISE</div><h2>Confirmed and Suspected are never mixed up</h2>
+<figure class="screen-frame screen-frame-wide tilt-right"><div class="screen-title"><span class="screen-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>Results</b></div>
+<img src="{{ url_for('static', filename='img/how/step3-progress.png') }}" alt="Xploiter Results screen">
+<figcaption>Results — Confirmed findings carry proof; Suspected findings do not</figcaption></figure></div>
+<div class="section alt split"><div><div class="kicker">REPORTS</div><h2>Hand the result to your team</h2>
+<p class="lead">Download the same scan as PDF for people, JSON or SARIF for tooling, or HTML to share in a browser.</p></div>
+<figure class="screen-frame screen-frame-wide tilt-left"><div class="screen-title"><span class="screen-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>Reports</b></div>
+<img src="{{ url_for('static', filename='img/how/step4-toprisks.png') }}" alt="Xploiter Reports screen">
+<figcaption>Reports — results and endpoint inventory ready to download</figcaption></figure></div>
+<div class="section split"><div><div class="kicker">AI SOLUTION</div><h2>Fix guidance for each finding</h2>
+<p class="lead">Open a finding, check its proof, then use Get AI Solution for clear fix guidance. The AI explains the fix; it does not change the finding, score or Confirmed/Suspected status.</p></div>
+<figure class="screen-frame screen-frame-wide tilt-right"><div class="screen-title"><span class="screen-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>Finding Detail</b></div>
+<div class="screen-body"><p><b>Proof viewer</b> — baseline vs test response.</p><p><b>Steps to verify manually</b> — check the finding yourself.</p><p><span class="btn btn-primary btn-sm">Get AI Solution</span></p></div>
+<figcaption>Finding Detail — proof first, then AI fix guidance</figcaption></figure></div>
+<div class="section alt faq"><div class="kicker">QUESTIONS</div><h2>Before you scan</h2>
+<details><summary>Do I need an OpenAPI specification?</summary><p>No. Xploiter discovers endpoints itself. If your API exposes an OpenAPI/Swagger specification, Xploiter also reads that endpoint list, which improves coverage.</p></details>
+<details><summary>What does Confirmed mean?</summary><p>A stored proof record supports the finding. Without proof, a finding stays Suspected or Informational.</p></details>
+<details><summary>How long are scans kept?</summary><p>Scan history auto-deletes after 24 hours, so download your report before then.</p></details></div>
 {% endblock %}

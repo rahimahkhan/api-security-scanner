@@ -9,7 +9,7 @@ def test_dashboard_routes():
 
     response_index = client.get("/")
     assert response_index.status_code == 200
-    assert b"Find API vulnerabilities before attackers do" in response_index.data
+    assert b"Find API vulnerabilities. Confirm them with proof." in response_index.data
 
     response_new_scan = client.get("/new-scan")
     assert response_new_scan.status_code == 200
@@ -93,7 +93,7 @@ def test_dashboard_form_scan_uses_shared_pipeline(monkeypatch):
         return session.id
 
     monkeypatch.setattr("dashboard.routes._launch_background_scan", fake_launch)
-    response = client.post("/scan", data={"target_url": "http://example.test"})
+    response = client.post("/scan", data={"target_url": "http://example.test", "authorized": "yes"})
     assert response.status_code == 302
     assert response.headers["Location"].endswith(f"/results/{session.id}")
     assert calls == ["http://example.test"]
@@ -125,7 +125,7 @@ def test_dashboard_csrf_enforcement():
     assert token is not None
 
     # Form post with valid CSRF token passes validation
-    res_good = client.post("/scan", data={"target_url": "http://example.test", "csrf_token": token})
+    res_good = client.post("/scan", data={"target_url": "http://example.test", "authorized": "yes", "csrf_token": token})
     # Will attempt to scan or redirect
     assert res_good.status_code in (302, 500)
 
@@ -147,7 +147,7 @@ def test_dashboard_auth_workflow():
     # Unauthenticated visitors see the public landing page at /
     res = client.get("/")
     assert res.status_code == 200
-    assert b"Find API vulnerabilities before attackers do" in res.data
+    assert b"Find API vulnerabilities. Confirm them with proof." in res.data
 
     # Session exchange (mocked Firebase token) logs the user in
     with patch("dashboard.routes.verify_firebase_token", return_value=claims):
@@ -157,7 +157,7 @@ def test_dashboard_auth_workflow():
     assert res_session.get_json()["status"] == "ok"
     res_auth = client.get("/")
     assert res_auth.status_code == 200
-    assert b"Find API vulnerabilities before attackers do" in res_auth.data
+    assert b"Find API vulnerabilities. Confirm them with proof." in res_auth.data
     # Logged-in users reach their dashboard directly.
     res_dash = client.get("/dashboard")
     assert res_dash.status_code == 200
@@ -167,7 +167,7 @@ def test_dashboard_auth_workflow():
     assert res_logout.status_code == 302
     res_after = client.get("/")
     assert res_after.status_code == 200
-    assert b"Find API vulnerabilities before attackers do" in res_after.data
+    assert b"Find API vulnerabilities. Confirm them with proof." in res_after.data
 
     # cleanup
     db = SessionLocal()
