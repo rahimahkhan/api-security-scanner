@@ -178,3 +178,64 @@ def test_login_renders_with_snapshot_backdrop_and_alert_roles():
         asset = ROOT / "dashboard" / "static" / "img" / name
         assert asset.exists()
         assert asset.stat().st_size < 200_000
+
+
+def test_show_password_checkbox_not_stretched_by_field_input_rules():
+    # Regression: the checkbox lives inside .field, so the text-input
+    # rules (width:100%, height:46px) and the block-label rule made it
+    # a huge square above "Show password". The override must keep it
+    # normal-sized and inline with its label.
+    css = (ROOT / "dashboard" / "static" / "css" / "style.css").read_text()
+    assert ".auth-card .field .show-pw { display: flex;" in css
+    assert '.auth-card .field .show-pw input[type="checkbox"]' in css
+    assert "width: 1.05rem; height: 1.05rem; padding: 0;" in css
+
+
+def test_hover_is_strong_blue_in_both_themes():
+    # Regression: homepage-polish block overrode public-nav hover to
+    # a pale tint that read as "no hover". The final block in the
+    # stylesheet must reassert blue bg + white text, after it.
+    css = (ROOT / "dashboard" / "static" / "css" / "style.css").read_text()
+    pale = css.rfind(".public-nav .links a:hover { background: #e8effe")
+    strong = css.rfind(".sidebar a:hover,.public-nav .links a:hover")
+    assert pale != -1 and strong > pale
+    assert "background:#1d4ed8!important;color:#fff!important" in css[strong:]
+    assert '[data-theme="dark"] .sidebar a:hover' in css[strong:]
+
+
+def test_frame_tilt_survives_scroll_reveal():
+    # Regression: dashboard.js adds .reveal to .screen-frame and
+    # .reveal.in{transform:none} flattened the tilt. Higher-
+    # specificity frame+reveal rules must restore tilt + straighten.
+    css = (ROOT / "dashboard" / "static" / "css" / "style.css").read_text()
+    assert ".screen-frame.reveal.in{transform:perspective(1200px)" in css
+    assert ".screen-frame-wide.tilt-right.reveal.in" in css
+    assert ".screen-frame.reveal.in:hover" in css
+
+
+def test_login_fields_open_empty_no_autofill_prefill():
+    # Regression: login opened with "admin" + a password already
+    # filled (browser autofill of saved credentials, invited by
+    # autocomplete="on"/"username"/"current-password" + autofocus).
+    # Fields must carry no value and opt out of autofill.
+    html = (ROOT / "dashboard" / "templates" / "login.html").read_text()
+    assert '<form id="login-form" autocomplete="off">' in html
+    for field in ('id="identifier"', 'id="password"'):
+        tag = html[html.index(field):html.index(">", html.index(field))]
+        assert 'autocomplete="off"' in tag
+        assert "value=" not in tag
+        assert "autofocus" not in tag
+    assert 'autocomplete="username"' not in html
+    assert 'autocomplete="current-password"' not in html
+
+
+def test_new_scan_target_opens_empty_with_example_placeholder():
+    # Regression: Target API base URL arrived prefilled with the
+    # username (browser form autofill; field had no autocomplete
+    # control). It must open empty, placeholder is only a format hint.
+    html = (ROOT / "dashboard" / "templates" / "new_scan.html").read_text()
+    assert 'id="scan-form" autocomplete="off"' in html
+    tag = html[html.index('id="target_url"'):html.index(">", html.index('id="target_url"'))]
+    assert 'placeholder="https://example.com"' in tag
+    assert 'autocomplete="off"' in tag
+    assert "value=" not in tag

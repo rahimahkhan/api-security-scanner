@@ -689,8 +689,12 @@ table.data tbody tr:hover { background: var(--card-2); }
 }
 .auth-card .pw-toggle:hover { color: #0f172a; background: #f1f5f9; }
 .auth-card .pw-row { display: flex; align-items: center; justify-content: space-between; margin-top: 0.5rem; }
-.auth-card .show-pw { display: flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; color: #334155; }
-.auth-card .show-pw input { accent-color: var(--blue); }
+/* The show-password label sits inside .field, whose text-input rules
+   (width:100%, padding, height:46px) and block-label rule would
+   otherwise stretch the checkbox into a huge square above its text.
+   Keep it a normal checkbox inline with the label in both themes. */
+.auth-card .field .show-pw { display: flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; font-weight: 400; color: #334155; margin-bottom: 0; cursor: pointer; }
+.auth-card .field .show-pw input[type="checkbox"] { width: 1.05rem; height: 1.05rem; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--blue); }
 .auth-card .forgot-link { font-size: 0.85rem; font-weight: 600; color: var(--blue); }
 .auth-card .switch { text-align: center; margin-top: 1.25rem; font-size: 0.9rem; color: #64748b; }
 .auth-card .switch a { color: var(--blue); font-weight: 600; }
@@ -1544,3 +1548,23 @@ tbody tr:hover .btn:hover,tbody tr:hover .btn-sm:hover{background:#0f1e2e!import
 @media (max-width: 1024px) {
     .ai-fab { bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* ===== Hover visibility + frame tilt restore 2026-12-06 =====
+   Root causes: (1) the homepage-polish block later in this file
+   overrode public-nav hover to a pale tint (#e8effe light /
+   #1b2540 dark) that reads as "no hover", and primary buttons
+   hovered to nearly their resting blue; (2) dashboard.js adds
+   .reveal to .screen-frame and .reveal.in{transform:none}
+   outranked the tilt transforms, flattening every frame.
+   This final block reasserts the decided treatment only. */
+.sidebar a,.public-nav .links a,.public-nav .login-link,.btn,.btn-sm,.back-btn,.user-menu-btn,.user-dropdown a,.user-dropdown button,.bottom-tabs a,.bottom-tabs button,.more-sheet a,.more-sheet button,.filter-tab,.code-tab{transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+.sidebar a:hover,.public-nav .links a:hover,.public-nav .links a.active:hover,.public-nav .login-link:hover,.btn:hover,.btn-sm:hover,.back-btn:hover,.user-menu-btn:hover,.user-dropdown a:hover,.user-dropdown button:hover,.bottom-tabs a:hover,.bottom-tabs button:hover,.more-sheet a:hover,.more-sheet button:hover,.filter-tab:hover,.code-tab:hover{background:#1d4ed8!important;color:#fff!important;border-color:#1d4ed8!important;text-decoration:none}
+[data-theme="dark"] .sidebar a:hover,[data-theme="dark"] .public-nav .links a:hover,[data-theme="dark"] .public-nav .links a.active:hover,[data-theme="dark"] .public-nav .login-link:hover{background:#2563eb!important;color:#fff!important;border-color:#2563eb!important}
+/* Tilt survives the scroll-reveal: higher specificity than
+   .reveal.in, same angles as the frame rules above. */
+.screen-frame.reveal.in{transform:perspective(1200px) rotateY(-4deg) rotateX(1deg) rotate(-1deg)}
+.screen-frame-wide.tilt-right.reveal.in{transform:perspective(1400px) rotateY(2deg) rotate(.6deg)}
+.screen-frame-wide.tilt-left.reveal.in{transform:perspective(1200px) rotateY(-3deg) rotate(-.6deg)}
+.screen-frame.reveal.in:hover,.screen-frame-wide.reveal.in:hover{transform:perspective(1400px) rotateY(0) rotateX(0) rotate(0)}
+@media(max-width:760px){.screen-frame.reveal.in,.screen-frame-wide.reveal.in{transform:rotate(-.5deg)}.screen-frame.reveal.in:hover,.screen-frame-wide.reveal.in:hover{transform:rotate(0)}}
+@media(prefers-reduced-motion:reduce){.screen-frame.reveal.in,.screen-frame-wide.reveal.in{transition:none}}

@@ -12,11 +12,11 @@
 
 <div class="scan-layout">
     <div class="card">
-        <form action="{{ url_for('dashboard.start_scan') }}" method="POST" enctype="multipart/form-data" id="scan-form">
+        <form action="{{ url_for('dashboard.start_scan') }}" method="POST" enctype="multipart/form-data" id="scan-form" autocomplete="off">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="form-group">
                 <label for="target_url">Target API base URL</label>
-                <input type="url" id="target_url" name="target_url" placeholder="https://api.example.com" required>
+                <input type="url" id="target_url" name="target_url" placeholder="https://example.com" required autocomplete="off">
                 <p class="form-help">Every scan runs the complete pipeline: active probes, passive checks, and safety limits. Some probes can change state on the target — scan staging first where possible.</p>
             </div>
 
