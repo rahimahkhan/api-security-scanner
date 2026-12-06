@@ -183,30 +183,55 @@ def _req_data(response_time=5.4):
     return _telemetry("1' AND SLEEP(5)--", "SQL_Injection", response_time)
 
 
+class _TimedEngine:
+    """Payload-aware engine for the fresh-control contract (2026-12-07):
+    delay requests take delay_time, the benign control takes
+    control_time — modelling a target whose slowness is (or is not)
+    caused by the payload."""
+
+    def __init__(self, delay_time, control_time):
+        self.delay_time = delay_time
+        self.control_time = control_time
+        self.calls = 0
+
+    def send_request(self, *a, **k):
+        self.calls += 1
+        carriers = list((k.get("query_params") or {}).values())
+        carriers.append(k.get("payload") or "")
+        is_delay = any("SLEEP" in str(v) for v in carriers)
+        return {"status_code": 200,
+                "response_time": self.delay_time if is_delay else self.control_time,
+                "response_size": 100, "response_body": "ok",
+                "response_headers": {}, "error": None}
+
+
 def test_pipeline_reprobe_confirms_when_delay_reproduces():
     helper = _import_helper()
-    engine = _FakeEngine(repro_time=5.3)
+    # Fresh-control contract: probe -> control -> probe; the control is
+    # fast and both probes carry the full delay, so the differential
+    # reproduces and the Confirmed stands.
+    engine = _TimedEngine(delay_time=5.3, control_time=0.2)
     det = SignatureDetector()
     item = {"type": "SQL_Injection_Time", "follow_redirects": True}
     res = helper(engine, det, item, "GET", "http://example.test/vuln/",
-                 "1' AND SLEEP(5)--", None, None, None, None,
-                 _req_data(), _baseline())
-    assert engine.calls == 1
+                 "1' AND SLEEP(5)--", None, {"q": "1' AND SLEEP(5)--"},
+                 None, None, _req_data(), _baseline())
     assert res["finding_status"] == "Confirmed"
     assert res["has_proof"] is True
 
 
 def test_pipeline_reprobe_downgrades_when_delay_does_not_reproduce():
     helper = _import_helper()
-    engine = _FakeEngine(repro_time=0.4)
+    engine = _TimedEngine(delay_time=0.4, control_time=0.2)
     det = SignatureDetector()
     item = {"type": "SQL_Injection_Time", "follow_redirects": True}
     req = _req_data()
     res = helper(engine, det, item, "GET", "http://example.test/vuln/",
-                 "1' AND SLEEP(5)--", None, None, None, None,
-                 req, _baseline())
+                 "1' AND SLEEP(5)--", None, {"q": "1' AND SLEEP(5)--"},
+                 None, None, req, _baseline())
     assert res["finding_status"] == "Suspected"
-    assert req["time_proof_repro_delta"] == 0.2  # 0.4 - baseline 0.2
+    # Fresh-control differential: min(0.4, 0.4) - control 0.2.
+    assert req["time_proof_repro_delta"] == 0.2
     assert req["time_proof_repro_failed"] is False
 
 

@@ -522,12 +522,27 @@ class SignatureDetector:
             combined_probe_text += ' alg: "none"'
 
         expected_category = telemetry_data.get("attack_category")
-        if telemetry_data.get("cross_identity_probe"):
+        if (telemetry_data.get("cross_identity_probe")
+                or telemetry_data.get("idor_leak_probe")
+                or telemetry_data.get("verb_tamper_probe")):
             candidate_category = "BOLA_IDOR"
             candidate_rule = "marker-backed probe"
-        elif telemetry_data.get("mass_assignment_probe"):
+        elif (telemetry_data.get("mass_assignment_probe")
+                or telemetry_data.get("mass_assignment_flow_probe")):
             candidate_category = "Mass_Assignment"
             candidate_rule = "marker-backed probe"
+        elif (telemetry_data.get("stored_xss_probe")
+                or telemetry_data.get("dom_xss_probe")
+                or telemetry_data.get("waf_bypass_probe")
+                or telemetry_data.get("second_order_probe")):
+            # Capability probes (2026-12-07): multi-step proof probes
+            # whose decisive evidence was gathered across several
+            # requests by core/capability_probes.py. The verified flags
+            # on the telemetry are the proof gates — the branches below
+            # Confirm ONLY when the corresponding flag is set, exactly
+            # like the canary flags above.
+            candidate_category = "XSS"
+            candidate_rule = "capability proof probe"
         else:
             credential_probe = expected_category == "SQL_Injection_Credential"
             if credential_probe:
@@ -589,7 +604,11 @@ class SignatureDetector:
         # real lead), but it cannot CONFIRM — the SQL_Injection branch
         # below enforces that via _error_proof_baseline_ok.
         _error_proof_baseline_ok = self._proof_baseline_ok(baseline_telemetry)
-        if payload:
+        _capability_marker = any(telemetry_data.get(k) for k in (
+            "stored_xss_probe", "dom_xss_probe", "waf_bypass_probe",
+            "second_order_probe", "mass_assignment_flow_probe",
+            "idor_leak_probe", "verb_tamper_probe"))
+        if payload and not _capability_marker:
             _sql_err = next((err for err in self.SQL_ERROR_PATTERNS if self._evidence_is_new(err, resp_body, baseline_body)), None)
             _cmd_out = next((pat for pat in self.CMD_OUTPUT_PATTERNS if self._evidence_is_new(pat, resp_body, baseline_body)), None)
             _lfi_sig = next((sig for sig in self.LFI_OUTPUT_PATTERNS if self._evidence_is_new(sig, resp_body, baseline_body)), None)
@@ -652,28 +671,146 @@ class SignatureDetector:
             pattern_matched = candidate_rule
 
             if candidate_category == "XSS":
-                # Verbatim unescaped Reflection check in text/html or application/xml.
-                # AUDIT-1: the payload must not already be in the baseline — a
-                # page that always prints the literal string is not reflection.
-                # 2026-11-29 (laravel LA-02): no status gate — a verbatim
-                # unescaped reflection in HTML is proof whatever the status;
-                # error pages that echo the request unescaped are a real
-                # reflected-XSS vector.
-                is_html_xml = any(ct in content_type for ct in ["text/html", "application/xml"])
-                if payload and payload in resp_body and payload not in baseline_body and is_html_xml and resp_size > 0:
+                if telemetry_data.get("stored_xss_probe"):
+                    # CT-2 (2026-12-07): stored-XSS flow proof. The
+                    # capability probe submitted a unique marker through
+                    # the real form flow, followed the redirect, and
+                    # fetched the listing. Confirmed requires the marker
+                    # rendered UNESCAPED there; an escaped or absent
+                    # marker is not proof, however suspicious the form.
                     matched = True
-                    has_proof = True
-                    finding_status = "Confirmed"
-                    confidence = "High"
-                    points = 40
-                    proof_of_concept = f"Unescaped string reflection detected in {content_type} body"
+                    if telemetry_data.get("stored_marker_verified"):
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 40
+                        proof_of_concept = (
+                            "Stored script injection proven by the form-flow probe: "
+                            "a unique marker payload submitted through the form was "
+                            "later rendered UNESCAPED on the listing page, while the "
+                            "benign marker control rendered as plain text (CT-2)")
+                    else:
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 10
+                        proof_of_concept = (
+                            "Stored-flow probe did not verify: "
+                            + str(telemetry_data.get("capability_failure")
+                                  or "the submitted marker was escaped or absent on the listing page")
+                            + "; stored script injection not proven (CT-2)")
+                elif telemetry_data.get("dom_xss_probe"):
+                    # CT-3 (2026-12-07): DOM source->sink static trace.
+                    # Confirmed requires a user-controlled source
+                    # (location.search/hash, document.URL, referrer,
+                    # window.name) flowing into an HTML sink with no
+                    # sanitizer in between, traced in the page's own
+                    # scripts. Response reflection can never prove this
+                    # class and is never used here.
+                    matched = True
+                    if telemetry_data.get("dom_flow_verified"):
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 40
+                        proof_of_concept = (
+                            "DOM script injection proven by static source-to-sink "
+                            "trace in the page's own code: "
+                            + str(telemetry_data.get("dom_trace_summary")
+                                  or "a location-controlled value reaches an innerHTML-class sink unsanitized")
+                            + " (CT-3)")
+                    else:
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 10
+                        proof_of_concept = (
+                            "DOM trace did not verify: "
+                            + str(telemetry_data.get("capability_failure")
+                                  or "no unsanitized source-to-sink flow found in the page scripts")
+                            + "; DOM script injection not proven (CT-3)")
+                elif telemetry_data.get("waf_bypass_probe"):
+                    # CT-4 (2026-12-07): WAF-bypass proof requires BOTH
+                    # halves: the plain <script> attempt was blocked or
+                    # stripped (the recorded control) AND a bypass shape
+                    # came back verbatim unescaped in an HTML response.
+                    # A bypass reflection without the blocked control is
+                    # ordinary reflection, graded by the standard branch
+                    # on its own probe — this probe claims nothing more.
+                    matched = True
+                    if (telemetry_data.get("bypass_reflected_verified")
+                            and telemetry_data.get("script_control_blocked")):
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 40
+                        proof_of_concept = (
+                            "Filter-bypass script injection proven: the plain "
+                            "<script> probe was blocked/stripped by the filter, "
+                            "while a bypass shape was reflected verbatim and "
+                            "unescaped in the HTML response (CT-4)")
+                    else:
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 10
+                        proof_of_concept = (
+                            "WAF-bypass probe did not verify: "
+                            + str(telemetry_data.get("capability_failure")
+                                  or "no bypass shape reflected unescaped, or the plain-script control was not blocked")
+                            + "; bypass not proven (CT-4)")
+                elif telemetry_data.get("second_order_probe"):
+                    # CT-5 (2026-12-07): two-stage chain proof. Stage 1
+                    # planted a unique marker through an INSERT-shaped
+                    # write probe; stage 2 found the marker ACTIVE and
+                    # unescaped on the reading page. Controls at both
+                    # stages are recorded in the proof record. Either
+                    # stage failing means no chain, no Confirm.
+                    matched = True
+                    if telemetry_data.get("chain_verified"):
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 40
+                        proof_of_concept = (
+                            "Second-order chain proven: an INSERT-shaped write "
+                            "probe planted a unique marker at the write stage and "
+                            "the marker was later rendered ACTIVE and unescaped "
+                            "on the reading page, with controls clean at both "
+                            "stages (CT-5)")
+                    else:
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 10
+                        proof_of_concept = (
+                            "Second-order chain did not verify: "
+                            + str(telemetry_data.get("capability_failure")
+                                  or "the planted marker was not found active and unescaped at the read stage")
+                            + "; chain not proven (CT-5)")
                 else:
-                    matched = True
-                    has_proof = False
-                    finding_status = "Suspected"
-                    confidence = "Low"
-                    points = 10
-                    proof_of_concept = "Payload syntax matched but missing verbatim HTML/XML unescaped reflection"
+                    # Verbatim unescaped Reflection check in text/html or application/xml.
+                    # AUDIT-1: the payload must not already be in the baseline — a
+                    # page that always prints the literal string is not reflection.
+                    # 2026-11-29 (laravel LA-02): no status gate — a verbatim
+                    # unescaped reflection in HTML is proof whatever the status;
+                    # error pages that echo the request unescaped are a real
+                    # reflected-XSS vector.
+                    is_html_xml = any(ct in content_type for ct in ["text/html", "application/xml"])
+                    if payload and payload in resp_body and payload not in baseline_body and is_html_xml and resp_size > 0:
+                        matched = True
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 40
+                        proof_of_concept = f"Unescaped string reflection detected in {content_type} body"
+                    else:
+                        matched = True
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 10
+                        proof_of_concept = "Payload syntax matched but missing verbatim HTML/XML unescaped reflection"
 
             elif candidate_category == "SQL_Injection":
                 # Error-based SQL trace verification OR Time-based SQLi
@@ -966,7 +1103,68 @@ class SignatureDetector:
                         proof_of_concept = "Unverified auth parameter payload"
 
             elif candidate_category == "BOLA_IDOR":
-                if telemetry_data.get("cross_identity_probe") and resp_status in [200, 204]:
+                if telemetry_data.get("idor_leak_probe"):
+                    # CT-7 (2026-12-07): leaked-identifier replay proof.
+                    # The capability probe harvested an object identifier
+                    # from a leak source (feed/list/audit API, including
+                    # base64-obfuscated tokens), replayed it against the
+                    # object endpoint, and got ANOTHER tenant's record —
+                    # while a random identifier returned nothing and the
+                    # session's own identifier returned only its own
+                    # data. All three beats are required; an empty leak
+                    # source proves nothing and manufactures nothing.
+                    matched = True
+                    if telemetry_data.get("leak_replay_verified"):
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 45
+                        proof_of_concept = (
+                            "Cross-tenant access proven with an identifier the "
+                            "site itself exposes (leak source or client-carried "
+                            "id field): another tenant's record was read — or "
+                            "written and read back with the probe's marker on "
+                            "it — and the recorded controls (random identifier "
+                            "/ the session's own record) stayed clean (CT-7)")
+                    else:
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 15
+                        proof_of_concept = (
+                            "Leaked-identifier replay did not verify: "
+                            + str(telemetry_data.get("capability_failure")
+                                  or "no cross-tenant record could be read with a leaked identifier")
+                            + "; IDOR not proven (CT-7)")
+                elif telemetry_data.get("verb_tamper_probe"):
+                    # CT-8 (2026-12-07): verb-tampering proof. The
+                    # address is identical; only the method changed. The
+                    # polite method's refusal is the control; the ruder
+                    # method disclosing the record is the proof. A ruder
+                    # method that is also refused, or that returns only
+                    # what the polite method showed, proves nothing.
+                    matched = True
+                    if telemetry_data.get("verb_disclosure_verified"):
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 45
+                        proof_of_concept = (
+                            "Verb-tampering disclosure proven: the same address "
+                            "refused the polite request method, but a ruder "
+                            "method returned the protected record (the refusal "
+                            "is the recorded control) (CT-8)")
+                    else:
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 15
+                        proof_of_concept = (
+                            "Verb-tampering probe did not verify: "
+                            + str(telemetry_data.get("capability_failure")
+                                  or "no ruder method disclosed more than the polite method")
+                            + "; verb tampering not proven (CT-8)")
+                elif telemetry_data.get("cross_identity_probe") and resp_status in [200, 204]:
                     if telemetry_data.get("canary_verified"):
                         matched = True
                         has_proof = True
@@ -1004,7 +1202,37 @@ class SignatureDetector:
                         proof_of_concept = "Object ID path queried without confirmed sensitive object disclosure"
 
             elif candidate_category == "Mass_Assignment":
-                if telemetry_data.get("mass_assignment_probe") and resp_status in [200, 204]:
+                if telemetry_data.get("mass_assignment_flow_probe"):
+                    # CT-6 (2026-12-07): privilege-change proof in three
+                    # beats, all recorded: the protected resource REFUSED
+                    # before the update, the update carrying an extra
+                    # privileged field was ACCEPTED, and the SAME resource
+                    # OPENED after. Missing the third beat — the pattern
+                    # the old register-only proof could not check on
+                    # form/JSON apps — the finding stays Suspected.
+                    matched = True
+                    if telemetry_data.get("privilege_change_verified"):
+                        has_proof = True
+                        finding_status = "Confirmed"
+                        confidence = "High"
+                        points = 45
+                        proof_of_concept = (
+                            "Privilege escalation proven by the before/after flow: "
+                            "the protected resource refused access BEFORE, an "
+                            "update carrying an extra privileged field was "
+                            "accepted, and the SAME resource opened AFTER — the "
+                            "privilege actually changed (CT-6)")
+                    else:
+                        has_proof = False
+                        finding_status = "Suspected"
+                        confidence = "Low"
+                        points = 15
+                        proof_of_concept = (
+                            "Privilege-change flow did not verify: "
+                            + str(telemetry_data.get("capability_failure")
+                                  or "the protected resource did not open after the extra-field update")
+                            + "; mass assignment not proven (CT-6)")
+                elif telemetry_data.get("mass_assignment_probe") and resp_status in [200, 204]:
                     if telemetry_data.get("privilege_verified"):
                         matched = True
                         has_proof = True

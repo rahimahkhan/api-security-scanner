@@ -596,39 +596,74 @@ def verify_time_based_proof(request_engine, signature_detector, test_item, test_
     timeout, so it cannot wedge the scan; a failed or timed-out re-probe
     downgrades outright (a timeout's synthetic ~30s response time must never
     count as a reproduced delay). Returns the final signature result.
+
+    Fresh-control differential (capabilities round, 2026-12-07): the
+    original design compared both the probe and the re-probe against the
+    DISCOVERY baseline — a single stale measurement. When the target (or
+    the path to it) is uniformly slow for a stretch — e.g. a shared lab
+    host under parallel scan load — every request is slow, so both
+    deltas "reproduce" against the fast stale baseline and a sleep that
+    never executed Confirms (seen on s12/s13/s16/s18/s19 utility
+    endpoints during the capabilities acceptance run). The re-probe is
+    now interleaved with a FRESH ordinary-value control in the same
+    time window (probe -> control -> probe), and the reported
+    reproduction delta is the conservative differential
+    min(probe times) - fresh control time. Uniform slowness cancels;
+    a genuinely executing sleep still stands out by its full length.
+    If no fair control can be constructed or measured, verification
+    fails closed (no proof).
     """
     repro_delta = None
     repro_failed = False
-    try:
-        repro = request_engine.send_request(
-            test_method,
-            test_url,
-            payload=payload_str,
-            custom_headers=custom_headers,
-            json_payload=json_payload,
-            query_params=query_params,
-            form_data=form_data,
-            follow_redirects=test_item.get("follow_redirects", True),
-        )
-    except Exception as exc:
-        logger.warning("Time-proof re-probe failed for %s: %s", test_url, exc)
-        repro = None
-    if repro is None:
+
+    def _timed(resp):
+        """Response time of a verification request, or None when the
+        request failed / timed out (never usable as timing evidence)."""
+        if resp is None:
+            return None
+        err_text = str(resp.get("error", "") or "").lower()
+        if (resp.get("status_code") == 408 or "timeout" in err_text
+                or "timed out" in err_text):
+            return None
+        try:
+            return float(resp.get("response_time", 0.0))
+        except (TypeError, ValueError):
+            return None
+
+    def _send(url, payload, q, f, j):
+        try:
+            return request_engine.send_request(
+                test_method, url, payload=payload,
+                custom_headers=custom_headers, json_payload=j,
+                query_params=q, form_data=f,
+                follow_redirects=test_item.get("follow_redirects", True))
+        except Exception as exc:
+            logger.warning("Time-proof verification request failed for %s: %s",
+                           test_url, exc)
+            return None
+
+    repro_time = _timed(_send(test_url, payload_str, query_params,
+                              form_data, json_payload))
+    if repro_time is None:
         repro_failed = True
     else:
-        err_text = str(repro.get("error", "") or "").lower()
-        if (repro.get("status_code") == 408 or "timeout" in err_text
-                or "timed out" in err_text):
+        control_url, control_q, control_f, control_j = _control_request(
+            test_url, payload_str, query_params, form_data, json_payload,
+            _BENIGN_CONTROL_VALUE)
+        if not _control_is_constructible(
+                control_url, control_q, control_f, control_j,
+                test_url, query_params, form_data, json_payload):
             repro_failed = True
         else:
-            try:
-                repro_delta = max(
-                    0.0,
-                    float(repro.get("response_time", 0.0))
-                    - float(baseline_telemetry.get("response_time", 0.0)),
-                )
-            except (TypeError, ValueError):
+            control_time = _timed(_send(control_url, _BENIGN_CONTROL_VALUE,
+                                        control_q, control_f, control_j))
+            repro2_time = _timed(_send(test_url, payload_str, query_params,
+                                       form_data, json_payload))
+            if control_time is None or repro2_time is None:
                 repro_failed = True
+            else:
+                repro_delta = max(
+                    0.0, min(repro_time, repro2_time) - control_time)
     req_data["time_proof_repro_delta"] = repro_delta
     req_data["time_proof_repro_failed"] = repro_failed
     return signature_detector.analyze(req_data, baseline_telemetry=baseline_telemetry)
@@ -1034,7 +1069,7 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
             logger.warning("SQL-error verification request failed for %s: %s", url, exc)
             return None
 
-    def _downgrade(reason):
+    def _downgrade(reason, performed_error=False):
         downgraded = dict(sig_res)
         downgraded["finding_status"] = "Suspected"
         downgraded["has_proof"] = False
@@ -1045,7 +1080,29 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
             f"SQL error did not verify ({reason}); graded Suspected, "
             "differential without proof"
         )
+        if performed_error:
+            # CT-1 (2026-12-07): the balanced-quote control produced the
+            # SAME database error as the probe. The error therefore
+            # tracks quote PRESENCE, not this payload's effect — the
+            # surface performs its error page for any quote (s11's
+            # adjudication: eight quote-bearing inputs, one identical
+            # authored error). Annotate the lead explicitly; error text
+            # in this condition can never Confirm (Gate 3 unchanged).
+            downgraded["performed_error_surface"] = True
+            downgraded["proof_of_concept"] += (
+                "; error surface appears simulated (performed error): "
+                "the balanced-quote control produced the identical "
+                "database error, so the error is a property of quote "
+                "presence on this surface, not of the probe — graded "
+                "as an annotated lead (CT-1)"
+            )
         return downgraded
+
+    def _matched_error_pattern(body):
+        for pattern in signature_detector.SQL_ERROR_PATTERNS:
+            if re.search(pattern, body or ""):
+                return pattern
+        return None
 
     # Gate 0: the proof probe must belong to the SQL-injection family.
     if not _is_sqli_family_probe(test_item, payload_str):
@@ -1091,7 +1148,14 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
             if control is None:
                 return _downgrade("balanced-quote control request failed")
             if _response_has_sql_error(signature_detector, control.get("response_body", "")):
-                return _downgrade("error also present on balanced-quote control")
+                # CT-1: identical error on the balanced-quote control
+                # (same fingerprint as the probe's) means the surface
+                # performs this error for any quote — annotate it.
+                _probe_pattern = _matched_error_pattern(req_data.get("response_body", ""))
+                _control_pattern = _matched_error_pattern(control.get("response_body", ""))
+                return _downgrade(
+                    "error also present on balanced-quote control",
+                    performed_error=bool(_probe_pattern and _probe_pattern == _control_pattern))
             control_record["balanced_quote_control"] = (
                 "SQL error absent on balanced-quote control")
             control_record["balanced_quote_payload"] = control_payload
@@ -2007,6 +2071,87 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             # scan is never resurrected as "complete".
             logger.warning("Scan %s was stopped; skipping final roll-up.", session_obj.id)
             return session_obj.id if return_session_id else 0
+
+        # --- Capability proof probes (capabilities round, 2026-12-07) ---
+        # Multi-step proofs the per-endpoint queue cannot express:
+        # stored-flow XSS (CT-2), DOM source->sink trace (CT-3),
+        # WAF-bypass shapes (CT-4), second-order chains (CT-5),
+        # before/after privilege change (CT-6), leaked-identifier
+        # replay (CT-7) and verb tampering (CT-8). Each probe hands
+        # its decisive evidence to the signature layer as marker
+        # telemetry; grading stays with the signature/risk layers.
+        # State-changing by design, so the phase is skipped entirely
+        # in READ_ONLY_SAFE mode.
+        if os.getenv("READ_ONLY_SAFE", "0").lower() not in {"1", "true", "yes", "on"}:
+            def _record_capability_result(result):
+                telemetry = dict(result["telemetry"])
+                telemetry["attack_category"] = result["attack_type"]
+                baseline_telemetry = result.get("baseline_telemetry") or {}
+                features = response_parser.extract_features(
+                    telemetry, baseline_telemetry=baseline_telemetry)
+                sig_res = signature_detector.analyze(
+                    telemetry, baseline_telemetry=baseline_telemetry)
+                if result.get("proof_control"):
+                    sig_res["proof_control"] = result["proof_control"]
+                if result.get("proof_expected"):
+                    sig_res["proof_expected"] = result["proof_expected"]
+                if result.get("proof_reason"):
+                    sig_res["proof_reason"] = result["proof_reason"]
+                ml_res = ml_detector.predict(features)
+                body_res = body_detector.analyze(
+                    telemetry.get("response_body", ""), features)
+                risk_summary = risk_scorer.calculate_risk(
+                    signature_result=sig_res,
+                    ml_result=ml_res,
+                    body_result=body_res,
+                    endpoint_url=result["url"],
+                    http_method=result["method"],
+                    payload_had_effect=True,
+                    telemetry_data=telemetry,
+                    baseline_telemetry=baseline_telemetry,
+                    payload=result["payload"],
+                )
+                score = risk_summary["total_score"]
+                with _DB_WRITE_LOCK:
+                    ep_obj = save_endpoint(session_id=session_obj.id,
+                                           url=result["url"],
+                                           method=result["method"])
+                    if score > 0 or sig_res.get("matched"):
+                        save_finding(
+                            session_id=session_obj.id,
+                            endpoint_id=ep_obj.id,
+                            attack_type=sig_res.get("attack_type", "None"),
+                            severity=risk_summary["severity"],
+                            risk_score=score,
+                            finding_status=risk_summary.get(
+                                "finding_status", "Informational"),
+                            signature_triggered=sig_res.get(
+                                "pattern_matched", "") or "",
+                            proof_detail=json.dumps(risk_summary["proof_detail"])
+                            if risk_summary.get("proof_detail") else None,
+                            ml_score=ml_res.get("points", 0.0),
+                            lstm_score=body_res.get("lstm_points", 0.0),
+                            signature_score=(risk_summary.get("points_breakdown")
+                                             or {}).get("signature_points", 0.0),
+                            recommendation=risk_summary.get("recommendation", ""),
+                            request_payload=result["payload"],
+                            parameter=result.get("parameter", "") or "",
+                            response_status=telemetry.get("status_code", 200),
+                            response_size=telemetry.get("response_size", 0),
+                            response_time=telemetry.get("response_time", 0.0),
+                        )
+                print(f"  [capability {result['attack_type']}] {result['url']} "
+                      f"-> SCORE: {score} [{risk_summary['severity']}] "
+                      f"{risk_summary.get('finding_status')}")
+
+            try:
+                from core.capability_probes import run_capability_probes
+                run_capability_probes(
+                    target_url, request_engine, discovered_endpoints,
+                    _record_capability_result,
+                    should_stop=_stop_event.is_set)
+            except Exception as exc:
+                logger.error("Capability probe phase failed, continuing: %s", exc)
         if _skipped_endpoints:
             logger.warning(
                 "Scan %s finished with %d skipped endpoint(s): %s",
