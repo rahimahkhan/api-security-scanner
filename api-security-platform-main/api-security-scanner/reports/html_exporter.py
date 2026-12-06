@@ -31,6 +31,10 @@ class HTMLReportExporter:
         # page. Falls back to Top Risks + flat table for legacy callers.
         endpoints_section = ""
         if endpoint_groups is not None:
+            # Verification steps (2026-12-06): every attack in the
+            # grouped view carries its reproduction block, built from
+            # the same templates as the results page.
+            from dashboard.verification_steps import verification_for
             cards = ""
             for i, g in enumerate(endpoint_groups, 1):
                 attacks = ""
@@ -49,6 +53,28 @@ class HTMLReportExporter:
                             f"L3 {inst.get('lstm_score', 0)}){rep}"
                             + (f"<br><span style=\"color:#94a3b8;\">{ev}</span>" if ev else "")
                             + "</li>")
+                    _inst0 = (v.get("instances") or [{}])[0]
+                    _tech = verification_for({
+                        "attack_type": v.get("attack_type"),
+                        "url": v.get("url") or "",
+                        "method": v.get("method") or g.get("method") or "GET",
+                        "parameter": _inst0.get("parameter") or "",
+                        "request_payload": _inst0.get("payload") or "",
+                        "evidence": _inst0.get("evidence") or "",
+                        "finding_status": v.get("finding_status"),
+                    })["technical"]
+                    _steps = "".join(
+                        f"<li>{_html.escape(str(s))}</li>"
+                        for s in _tech["steps"])
+                    _verify = (
+                        "<div style=\"margin-top:0.4rem;\">"
+                        "<strong>Reproduction</strong>"
+                        + (f"<div style=\"color:#94a3b8;\">{_html.escape(str(_tech['note']))}</div>"
+                           if _tech["note"] else "")
+                        + f"<ol style=\"margin:0.3rem 0 0.3rem 1.2rem;\">{_steps}</ol>"
+                        + f"<div><strong>Expected:</strong> {_html.escape(str(_tech['expected']))}</div>"
+                        + f"<div><strong>Safe control:</strong> {_html.escape(str(_tech['safe']))}</div>"
+                        + "</div>")
                     attacks += (
                         f"<li><strong>{_html.escape(str(v.get('attack_type', '')))}</strong> "
                         f"<span class=\"badge {str(v.get('severity', 'low')).lower()}\">"
@@ -59,6 +85,7 @@ class HTMLReportExporter:
                         + (f"<ul>{instances}</ul>" if instances else "")
                         + (f"<div style=\"color:#cbd5e1;\">Fix: {_html.escape(str(v.get('recommendation')))}</div>"
                            if v.get("recommendation") else "")
+                        + _verify
                         + "</li>")
                 cards += f"""
                 <div class="card" style="margin-bottom:1rem;">
