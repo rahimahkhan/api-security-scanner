@@ -24,6 +24,7 @@
 </head>
 <body>
     <nav class="public-nav">
+      <div class="public-nav-inner">
         <a class="wordmark logo" href="{{ url_for('dashboard.landing') }}">Xploiter</a>
         <div class="links" id="public-links">
             <a href="{{ url_for('dashboard.landing') }}" class="{% if active_page == 'landing' %}active{% endif %}">Home</a>
@@ -37,6 +38,7 @@
             <a class="btn btn-primary" href="{{ url_for('dashboard.signup') }}">Sign up</a>
         <button class="burger dots" type="button" aria-label="Open menu" aria-expanded="false" onclick="var n=document.getElementById('public-links');n.classList.toggle('open');this.setAttribute('aria-expanded',n.classList.contains('open'))">&#8942;</button>
         </div>
+      </div>
     </nav>
 
     <main class="public-main">
