@@ -178,8 +178,25 @@ def _bind_payload_to_endpoint(ep_info: Dict[str, Any], method: str, payload: str
         return None, values
     if query_fields and method.upper() in ["GET", "DELETE"]:
         target = target_field or query_fields[0]
-        values = {field: "" for field in query_fields}
-        values[target] = payload
+        # Sibling parameters (accuracy round, 2026-12-06): the old code
+        # blanked every non-target field to "". On duck-store's
+        # /products/filter/by-color that sent sort="" — an empty
+        # ORDER BY — which is itself a SQL syntax error, so EVERY probe
+        # bound to the endpoint (XSS, CMDi, LFI payloads included)
+        # received a genuine database error body and "Confirmed" SQLi.
+        # Siblings now carry their ordinary value when discovery
+        # recorded one (spec default, or a benign placeholder for a
+        # required parameter); optional siblings without a recorded
+        # value are OMITTED, leaving the server's own default in
+        # charge — the probe must differ from an ordinary request in
+        # the target field only.
+        defaults_q = dict(ep_info.get("query_defaults") or {})
+        values = {}
+        for field in query_fields:
+            if field == target:
+                values[field] = payload
+            elif field in defaults_q:
+                values[field] = defaults_q[field]
         return values, None
     return None, None
 
@@ -857,6 +874,119 @@ def _control_request(test_url, payload_str, query_params, form_data, json_payloa
     return control_url, _swap(query_params), _swap(form_data), control_json
 
 
+def _ordinary_value_for(bound_param, ep_info):
+    """The ordinary value a parameter normally carries: the value
+    discovery recorded for it (spec default / form default / required
+    placeholder), "1" for id-shaped names, else a plain word."""
+    for source in ("query_defaults", "form_defaults"):
+        defaults = (ep_info or {}).get(source) or {}
+        if bound_param in defaults:
+            return str(defaults[bound_param])
+    name = str(bound_param or "").lower()
+    if name == "id" or name.endswith("_id") or name.endswith("id"):
+        return "1"
+    return _BENIGN_CONTROL_VALUE
+
+
+def _fetch_fair_baseline(request_engine, signature_detector, test_item,
+                         test_method, test_url, payload_str, custom_headers,
+                         query_params, form_data, json_payload,
+                         bound_param, ep_info):
+    """Fetch the FAIR baseline for one bound probe (accuracy rule,
+    2026-12-06): the identical request with an ordinary value where
+    the payload sat.
+
+    The endpoint baseline (the bare URL) is not a fair comparison for
+    a parameter probe — when the parameter is required, the bare
+    request is answered with a validation error, and any probe
+    response looks like evidence next to it. Returns the telemetry
+    dict for the ordinary-value request, or None when no fair
+    baseline could be obtained (the caller then marks the baseline
+    unusable for proof instead of grading against the bare one).
+    """
+    ordinary = _ordinary_value_for(bound_param, ep_info)
+    for value in (ordinary, "1"):
+        control_url, control_q, control_f, control_j = _control_request(
+            test_url, payload_str, query_params, form_data, json_payload, value)
+        if not _control_is_constructible(
+                control_url, control_q, control_f, control_j,
+                test_url, query_params, form_data, json_payload):
+            return None
+        try:
+            resp = request_engine.send_request(
+                test_method, control_url, payload=value,
+                custom_headers=custom_headers, json_payload=control_j,
+                query_params=control_q, form_data=control_f,
+                follow_redirects=test_item.get("follow_redirects", True))
+        except Exception as exc:
+            logger.warning("Fair-baseline request failed for %s: %s", test_url, exc)
+            return None
+        if resp is None:
+            return None
+        telemetry = {
+            "status_code": resp.get("status_code", 200),
+            "response_size": resp.get("response_size", 0),
+            "response_time": resp.get("response_time", 0.0),
+            "response_body": resp.get("response_body", ""),
+        }
+        if not signature_detector._baseline_is_param_validation_error(
+                telemetry, bound_param):
+            return telemetry
+        # The ordinary value itself was rejected as invalid for this
+        # parameter (e.g. a word sent to an integer field): retry once
+        # with a numeric value before giving up on a fair baseline.
+        if value == "1":
+            return None
+    return None
+
+
+_SQLI_FAMILY_TYPES = (
+    "SQL_Injection", "SQL_Injection_GET", "SQL_Injection_Time",
+    "SQL_Injection_Error", "SQL_Injection_Credential",
+)
+
+# Ordinary value used for the benign control / fair baseline of an
+# error-based SQLi proof: the same request with a plain word where the
+# payload sat. An endpoint that errors on THIS too is erroring on
+# ordinary input, not on the probe.
+_BENIGN_CONTROL_VALUE = "test"
+
+
+def _is_sqli_family_probe(test_item, payload_str):
+    """True when the probe that produced an SQLi proof claim belongs
+    to the SQL-injection family (accuracy rule, 2026-12-06).
+
+    The queue type is the authority when it names a family: an XSS,
+    command-injection or LFI probe can NEVER carry SQLi proof,
+    whatever its payload contains — on duck-store, an XSS probe
+    "Confirmed" SQLi at 100.0 because a sibling-parameter error put
+    database text in its response. Untyped probes (direct callers)
+    are judged by the payload's own syntax.
+    """
+    queue_type = str((test_item or {}).get("type", "") or "")
+    if queue_type in _SQLI_FAMILY_TYPES or queue_type.startswith("SQL_Injection"):
+        return True
+    if queue_type and queue_type != "Baseline_Inspection":
+        return False
+    payload = payload_str or ""
+    if payload.strip() in ("'", '"'):
+        return True
+    return any(re.search(rule, payload)
+               for rule in SignatureDetector.REGEX_RULES["SQL_Injection"])
+
+
+def _control_is_constructible(control_url, control_q, control_f, control_j,
+                              orig_url, orig_q, orig_f, orig_j):
+    """False when the control request is IDENTICAL to the probe
+    request (the payload could not be located in the request shape,
+    so swapping changed nothing) — the "control" would just be a
+    repeat, so skip it rather than grading on it. (Identity, not
+    substring: a balanced-quote control URL legitimately still
+    contains quote characters.)"""
+    return not (control_url == orig_url and control_q == orig_q
+                and control_f == orig_f and control_j == orig_j)
+
+
 def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_item, test_method,
                            test_url, payload_str, custom_headers, query_params,
                            form_data, json_payload, req_data, baseline_telemetry):
@@ -864,19 +994,29 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
 
     A database error in one probe response is not proof the payload caused
     it — a transient error (a "database is locked" race, a wedged seed)
-    produces the same text. Two gates, both required:
+    produces the same text. Gates, all required (hardened 2026-12-06
+    after the duck-store by-color false Confirmed):
+    0. Family: the probe must be an SQL-injection probe. A probe from
+       another attack family can never carry SQLi proof, whatever its
+       response contained.
     1. Reproduce: re-send the identical probe sequentially; the SQL error
        text must appear again. A one-off transient error fails this.
-    2. Control: send the same request with a balanced-quote payload ('').
-       The SQL error text must be ABSENT. If the endpoint errors on a
-       syntactically valid quoted string too, the error is not caused by
-       the injected quote.
-    Either gate failing downgrades the finding to Suspected (differential
-    without proof) with the reason in the proof text. The repeat/control
-    requests are sequential and bounded by the engine's own request timeout,
-    so they cannot wedge the scan; a failed repeat/control downgrades
-    outright. Returns the final signature result (the original dict
-    unchanged when both gates pass).
+    2. Benign control (the fair baseline): the same request with an
+       ordinary value where the payload sat. The error must be ABSENT —
+       an endpoint that errors on ordinary input is not erroring
+       because of the probe. (Before 2026-12-06 this gate did not
+       exist for quote-less payloads: the balanced-quote control
+       returned None for them and the gate was skipped entirely.)
+    3. Balanced-quote control: the same request with '' instead of the
+       quote-bearing payload. The error must be ABSENT. If the endpoint
+       errors on a syntactically valid quoted string too, the error is
+       not caused by the injected quote.
+    Any gate failing downgrades the finding to Suspected (differential
+    without proof) with the reason in the proof text. The verification
+    requests are sequential and bounded by the engine's own request
+    timeout, so they cannot wedge the scan; a failed verification
+    request downgrades outright. Returns the final signature result
+    (the original dict unchanged when every gate passes).
     """
     if not (sig_res.get("has_proof") and sig_res.get("finding_status") == "Confirmed"
             and sig_res.get("attack_type") == "SQL_Injection"
@@ -907,30 +1047,59 @@ def verify_sql_error_proof(request_engine, signature_detector, sig_res, test_ite
         )
         return downgraded
 
+    # Gate 0: the proof probe must belong to the SQL-injection family.
+    if not _is_sqli_family_probe(test_item, payload_str):
+        return _downgrade(
+            "proof probe belongs to a different attack family "
+            f"({(test_item or {}).get('type') or 'untyped'}), not SQL_Injection")
+
     # Gate 1: the error must reproduce on a sequential identical repeat.
     repeat = _send(test_url, payload_str, query_params, form_data, json_payload)
     if repeat is None or not _response_has_sql_error(signature_detector, repeat.get("response_body", "")):
         return _downgrade("error did not reproduce on sequential repeat")
 
-    # Gate 2: the error must be absent on the balanced-quote control.
+    control_record = {
+        "type": "fair-baseline controls",
+        "repeat": "SQL error reproduced on sequential identical repeat",
+    }
+
+    # Gate 2: the error must be absent when the same request carries an
+    # ordinary value — this response IS the fair baseline the proof is
+    # measured against.
+    benign_url, benign_q, benign_f, benign_j = _control_request(
+        test_url, payload_str, query_params, form_data, json_payload,
+        _BENIGN_CONTROL_VALUE)
+    if _control_is_constructible(benign_url, benign_q, benign_f, benign_j,
+                                 test_url, query_params, form_data, json_payload):
+        benign = _send(benign_url, _BENIGN_CONTROL_VALUE, benign_q, benign_f, benign_j)
+        if benign is None:
+            return _downgrade("ordinary-value control request failed")
+        if _response_has_sql_error(signature_detector, benign.get("response_body", "")):
+            return _downgrade("error also present on ordinary-value control")
+        control_record["ordinary_value_control"] = (
+            "SQL error absent with an ordinary value in place of the payload")
+        control_record["control_payload"] = _BENIGN_CONTROL_VALUE
+
+    # Gate 3: the error must be absent on the balanced-quote control.
     control_payload = _balanced_quote_control(payload_str)
     if control_payload is not None:
         control_url, control_q, control_f, control_j = _control_request(
             test_url, payload_str, query_params, form_data, json_payload, control_payload)
-        control = _send(control_url, control_payload, control_q, control_f, control_j)
-        if control is None:
-            return _downgrade("balanced-quote control request failed")
-        if _response_has_sql_error(signature_detector, control.get("response_body", "")):
-            return _downgrade("error also present on balanced-quote control")
-        # Both gates passed: record the control structurally for the
-        # formal proof record (2026-11-29 scoring audit). This is the
-        # outcome of checks that actually ran — not a new claim.
-        sig_res["proof_control"] = {
-            "type": "balanced-quote control",
-            "control_payload": control_payload,
-            "repeat": "SQL error reproduced on sequential identical repeat",
-            "control": "SQL error absent on balanced-quote control",
-        }
+        if _control_is_constructible(control_url, control_q, control_f, control_j,
+                                     test_url, query_params, form_data, json_payload):
+            control = _send(control_url, control_payload, control_q, control_f, control_j)
+            if control is None:
+                return _downgrade("balanced-quote control request failed")
+            if _response_has_sql_error(signature_detector, control.get("response_body", "")):
+                return _downgrade("error also present on balanced-quote control")
+            control_record["balanced_quote_control"] = (
+                "SQL error absent on balanced-quote control")
+            control_record["balanced_quote_payload"] = control_payload
+
+    # All gates passed: record the controls structurally for the
+    # formal proof record (2026-11-29 scoring audit). This is the
+    # outcome of checks that actually ran — not a new claim.
+    sig_res["proof_control"] = control_record
     return sig_res
 
 
@@ -1570,6 +1739,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                 )
 
                 dispatched_requests = [r for r in dispatched_requests if r is not None]
+                _fair_baseline_cache = {}
                 for (test_item, test_url, test_method, payload_str, custom_headers,
                      query_params, form_data, json_payload, req_data) in dispatched_requests:
                     current_size = req_data.get("response_size", 0)
@@ -1614,8 +1784,37 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     # not just absolute response features.
                     features = response_parser.extract_features(req_data, baseline_telemetry=baseline_telemetry)
 
+                    # Fair baseline for proof (accuracy rule, 2026-12-06):
+                    # a probe bound to a parameter is graded against the
+                    # SAME request carrying an ordinary value for that
+                    # parameter — never against the bare endpoint, whose
+                    # response to a missing required parameter is a
+                    # validation error that makes any probe look like
+                    # evidence. When no fair baseline can be obtained,
+                    # the baseline is marked unusable for proof and
+                    # baseline-relative error evidence cannot Confirm.
+                    proof_baseline = baseline_telemetry
+                    _bound = req_data.get("bound_parameter") or ""
+                    if payload_str and _bound:
+                        _fb_key = json.dumps(
+                            [test_method, test_url, _bound, payload_str],
+                            sort_keys=True, default=str)
+                        if _fb_key not in _fair_baseline_cache:
+                            with _in_flight():
+                                _fair_baseline_cache[_fb_key] = _fetch_fair_baseline(
+                                    request_engine, signature_detector,
+                                    test_item, test_method, test_url,
+                                    payload_str, custom_headers, query_params,
+                                    form_data, json_payload, _bound, ep_info)
+                        _fair = _fair_baseline_cache[_fb_key]
+                        if _fair is not None:
+                            proof_baseline = _fair
+                        else:
+                            proof_baseline = dict(baseline_telemetry)
+                            proof_baseline["proof_baseline_invalid"] = True
+
                     # Layer 1 - Signature Detection & Proof Verification
-                    sig_res = signature_detector.analyze(req_data, baseline_telemetry=baseline_telemetry)
+                    sig_res = signature_detector.analyze(req_data, baseline_telemetry=proof_baseline)
 
                     # Time-based proof margin (2026-10-15): a single slow response
                     # is not proof the delay payload executed. When the signature
@@ -1644,7 +1843,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                             request_engine, signature_detector, sig_res, test_item,
                             test_method, test_url, payload_str, custom_headers,
                             query_params, form_data, json_payload, req_data,
-                            baseline_telemetry)
+                            proof_baseline)
 
                     # Layer 2 - ML Anomaly Detection (Isolation Forest)
                     ml_res = ml_detector.predict(features)
@@ -1661,7 +1860,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                         http_method=test_method,
                         payload_had_effect=req_data.get("payload_had_effect", True),
                         telemetry_data=req_data,
-                        baseline_telemetry=baseline_telemetry,
+                        baseline_telemetry=proof_baseline,
                         payload=payload_str
                     )
 

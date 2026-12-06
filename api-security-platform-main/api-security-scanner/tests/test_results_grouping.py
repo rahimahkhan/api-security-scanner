@@ -143,7 +143,11 @@ def test_summarize_dedupes_like_the_results_page():
 def test_summarize_proof_cap_no_confirmed_no_critical():
     findings = [_f(1, status="Suspected", severity="High", risk=75.0)]
     s = summarize_findings(findings)
-    assert s["severity"] == "HIGH"  # capped, never CRITICAL without proof
+    # Strengthened 2026-12-06 (accuracy round): without a Confirmed
+    # finding the session label caps at MEDIUM — never CRITICAL, and
+    # no longer HIGH either. High/Critical session claims require
+    # verified proof.
+    assert s["severity"] == "MEDIUM"
     findings = [_f(1, status="Confirmed", severity="Critical", risk=95.0)]
     s = summarize_findings(findings)
     assert s["severity"] == "CRITICAL"

@@ -1,10 +1,14 @@
-"""SQL-error verification: repeat + balanced-quote control (2026-11-27).
+"""SQL-error verification: family gate + repeat + controls (2026-11-27,
+hardened 2026-12-06).
 
 A database error in one probe response is not proof the payload caused it.
-Before an error-based SQLi Confirm stands, the pipeline must show the error
-reproduces on a sequential repeat AND is absent on a balanced-quote control
-('' instead of "'"). A transient error (a lock, a race, a wedged seed)
-fails one of the two gates and downgrades to Suspected.
+Before an error-based SQLi Confirm stands, the pipeline must show the
+probe belongs to the SQL-injection family, the error reproduces on a
+sequential repeat, and the error is absent both on an ordinary-value
+control (the fair baseline: same request, plain value) and on a
+balanced-quote control ('' instead of "'"). A transient error (a lock,
+a race, a wedged seed) — or an error the endpoint produces for ordinary
+input — fails one of the gates and downgrades to Suspected.
 """
 import logging
 
@@ -68,18 +72,25 @@ def test_sql_error_confirms_when_repeat_reproduces_and_control_clean():
     from main import verify_sql_error_proof
     det = SignatureDetector()
     sig_res, req_data, baseline = _confirmed_sig_res(det)
-    engine = FakeEngine([_err(TRACEBACK), _ok(HEALTHY_BODY)])
+    # Gate order (2026-12-06): repeat, ordinary-value control,
+    # balanced-quote control — all three must be clean of the error.
+    engine = FakeEngine([_err(TRACEBACK), _ok(HEALTHY_BODY), _ok(HEALTHY_BODY)])
     out = verify_sql_error_proof(
         engine, det, sig_res, {"type": "SQL_Injection_Error"}, "GET",
         "http://t/users/v1/name1'", "'", None, None, None, None,
         req_data, baseline)
     assert out["finding_status"] == "Confirmed"
     assert out["has_proof"] is True
-    # Repeat was the identical probe; control used the balanced payload in the path.
+    # Repeat was the identical probe; then the ordinary-value control;
+    # then the balanced-quote control in the path.
     assert engine.calls[0]["url"] == "http://t/users/v1/name1'"
     assert engine.calls[0]["payload"] == "'"
-    assert engine.calls[1]["url"] == "http://t/users/v1/name1''"
-    assert engine.calls[1]["payload"] == "''"
+    assert engine.calls[1]["url"] == "http://t/users/v1/name1test"
+    assert engine.calls[1]["payload"] == "test"
+    assert engine.calls[2]["url"] == "http://t/users/v1/name1''"
+    assert engine.calls[2]["payload"] == "''"
+    assert out["proof_control"]["ordinary_value_control"]
+    assert out["proof_control"]["balanced_quote_control"]
 
 
 def test_sql_error_downgrades_when_repeat_does_not_reproduce():
@@ -101,7 +112,26 @@ def test_sql_error_downgrades_when_control_also_errors():
     from main import verify_sql_error_proof
     det = SignatureDetector()
     sig_res, req_data, baseline = _confirmed_sig_res(det)
+    # The ordinary-value control errors too: the endpoint errors on
+    # ordinary input, so the error is not caused by the probe. (This
+    # gate runs before the balanced-quote control since 2026-12-06.)
     engine = FakeEngine([_err(TRACEBACK), _err(TRACEBACK)])
+    out = verify_sql_error_proof(
+        engine, det, sig_res, {"type": "SQL_Injection_Error"}, "GET",
+        "http://t/users/v1/name1'", "'", None, None, None, None,
+        req_data, baseline)
+    assert out["finding_status"] == "Suspected"
+    assert out["has_proof"] is False
+    assert "ordinary-value control" in out["proof_of_concept"]
+
+
+def test_sql_error_downgrades_when_balanced_quote_control_errors():
+    from main import verify_sql_error_proof
+    det = SignatureDetector()
+    sig_res, req_data, baseline = _confirmed_sig_res(det)
+    # Repeat reproduces, ordinary value is clean, but the balanced
+    # quote errors too — the injected quote is not the cause.
+    engine = FakeEngine([_err(TRACEBACK), _ok(HEALTHY_BODY), _err(TRACEBACK)])
     out = verify_sql_error_proof(
         engine, det, sig_res, {"type": "SQL_Injection_Error"}, "GET",
         "http://t/users/v1/name1'", "'", None, None, None, None,
