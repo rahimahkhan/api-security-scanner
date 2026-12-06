@@ -88,6 +88,9 @@
             [themeDropdown, accountDropdown].forEach(function (dd) {
                 if (dd && dd !== except) dd.classList.remove("open");
             });
+            if (accountBtn && accountDropdown && !accountDropdown.classList.contains("open")) {
+                accountBtn.setAttribute("aria-expanded", "false");
+            }
         }
         if (themeBtn && themeDropdown) {
             themeBtn.addEventListener("click", function (e) {
@@ -109,6 +112,13 @@
                 var willOpen = !accountDropdown.classList.contains("open");
                 closeIconDropdowns();
                 if (willOpen) accountDropdown.classList.add("open");
+                accountBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+            });
+            document.addEventListener("keydown", function (e) {
+                if (e.key === "Escape" && accountDropdown.classList.contains("open")) {
+                    closeIconDropdowns();
+                    accountBtn.focus();
+                }
             });
         }
         document.addEventListener("click", function () { closeIconDropdowns(); });
@@ -354,3 +364,30 @@
   btn.textContent="\u2190 Back"+(prev?"":" to Dashboard");
   btn.addEventListener("click",function(){stack.pop();sessionStorage.setItem(key,JSON.stringify(stack));location.href=prev||"/dashboard";});}
 }catch(e){}})();
+
+// Prototype flow/architecture/reveal interactions.
+(function(){
+ function ready(fn){if(document.readyState!=="loading")fn();else document.addEventListener("DOMContentLoaded",fn)}
+ ready(function(){
+  // Scroll-reveal (sliding) on public sections/cards/frames
+  var els=document.querySelectorAll(".section,.split,.screen-frame,.feature-grid .card,.reveal");
+  els.forEach(function(el){el.classList.add("reveal")});
+  if(!("IntersectionObserver" in window)){els.forEach(function(el){el.classList.add("in")});}
+  else{var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{threshold:.08});
+   els.forEach(function(el){io.observe(el)});}
+  // How-it-works proof flow
+  var explain=document.getElementById("flow-explain");
+  document.querySelectorAll(".nodex").forEach(function(n){
+   function show(){document.querySelectorAll(".nodex").forEach(function(x){x.classList.remove("active")});n.classList.add("active");
+    if(explain)explain.innerHTML="<b></b> ";if(explain){explain.querySelector("b").textContent=n.dataset.title+".";explain.appendChild(document.createTextNode(n.dataset.text));}}
+   n.addEventListener("mouseenter",show);n.addEventListener("focus",show);n.addEventListener("click",show);
+  });
+  // Architecture stage tabs
+  document.querySelectorAll("[data-arch-tab]").forEach(function(btn){
+   btn.addEventListener("click",function(){
+    document.querySelectorAll("[data-arch-tab]").forEach(function(b){b.classList.remove("active")});btn.classList.add("active");
+    document.querySelectorAll(".arch-col").forEach(function(c,i){c.classList.toggle("active",i===Number(btn.dataset.archTab))});
+   });
+  });
+ });
+})();

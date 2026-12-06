@@ -1,15 +1,57 @@
 {% extends "base_public.html" %}
 {% block title %}How it works — Xploiter{% endblock %}
 {% block content %}
-<div class="page"><h1>How Xploiter works</h1>
-<p class="lead">Add a target you are authorized to test, let the scan discover and probe its endpoints, then review findings graded by proof.</p>
-<div class="feature-grid">
-<div class="card"><div class="step-num">1</div><h3>Discover</h3><p>Enter the API URL, confirm authorization, and optionally add authentication. Exposed OpenAPI/Swagger specifications are read automatically.</p></div>
-<div class="card"><div class="step-num">2</div><h3>Scan</h3><p>Endpoints are discovered and tested with the vulnerability checks. Findings arrive live.</p></div>
-<div class="card"><div class="step-num">3</div><h3>Confirm and Report</h3><p>Confirmed findings include a proof record. Severity and confidence are shown separately, and PDF, JSON, HTML and SARIF reports are available.</p></div>
-</div>
-<div class="card"><h3>Interface · Scanner Engine · Database · Target API</h3>
-<p>The interface collects the authorized target, the scanner engine discovers and tests endpoints on the target API, proof verification grades each finding, and results are stored for your dashboard and reports.</p></div>
-<p class="form-help">Some probes can change state on the target. Scan staging first where possible, and only scan targets you are authorized to test.</p>
+<div class="page">
+ <h1>How Xploiter works</h1>
+ <p class="lead">Add a target you are authorized to test, let the scan discover and probe its endpoints, then review findings graded by proof.</p>
+ <div class="how-grid"><ol class="steps reveal">
+  <li><span class="n">01</span><div><b>Add the target and confirm authorization</b><br>Enter the API URL and tick the authorization checkbox. The scan cannot start without it.</div></li>
+  <li><span class="n">02</span><div><b>Add authentication (optional)</b><br>A bearer token, API key or cookie lets protected endpoints be tested. If the API exposes an OpenAPI/Swagger specification, the scanner reads its endpoint list automatically.</div></li>
+  <li><span class="n">03</span><div><b>The scan runs</b><br>Endpoints are discovered and tested. Findings arrive live, divided into Confirmed, Suspected and Informational.</div></li>
+  <li><span class="n">04</span><div><b>Review findings with proof</b><br>Confirmed findings include a proof record. Severity and confidence are shown separately.</div></li>
+  <li><span class="n">05</span><div><b>Download the report</b><br>PDF, JSON, HTML and SARIF exports are available after every scan.</div></li>
+ </ol></div>
+ <div class="flowx reveal"><h3>Where proof sits in the flow</h3><p>Hover or focus each stage to see what happens there.</p>
+ <div class="flow-track">
+  <button type="button" class="nodex active" data-title="User" data-text="You add an API you are authorized to test and confirm authorization before anything runs."><span class="dotx"></span><b>User</b><span>authorized target</span></button><div class="conn" aria-hidden="true"></div>
+  <button type="button" class="nodex" data-title="Interface" data-text="The interface collects the target and optional authentication."><span class="dotx"></span><b>Interface</b><span>dashboard</span></button><div class="conn" aria-hidden="true"></div>
+  <button type="button" class="nodex" data-title="Scanner Engine" data-text="The engine discovers endpoints and runs the 16 vulnerability checks against them."><span class="dotx"></span><b>Scanner Engine</b><span>discover and test</span></button><div class="conn" aria-hidden="true"></div>
+  <button type="button" class="nodex" data-title="Target API" data-text="Probes go to the target API. Some probes can change state, so authorized targets and staging first matter."><span class="dotx"></span><b>Target API</b><span>your API</span></button><div class="conn" aria-hidden="true"></div>
+  <button type="button" class="nodex" data-title="Proof Verification" data-text="Findings are graded by proof: Confirmed only with a stored proof record, otherwise Suspected or Informational."><span class="dotx"></span><b>Proof Verification</b><span>confirm or suspect</span></button><div class="conn" aria-hidden="true"></div>
+  <button type="button" class="nodex" data-title="Report" data-text="Results, endpoint inventory and PDF, JSON, HTML or SARIF reports show what to fix first."><span class="dotx"></span><b>Report</b><span>fix what is real</span></button>
+ </div>
+ <div class="flow-explain" id="flow-explain" aria-live="polite"><b>User.</b> You add an API you are authorized to test and confirm authorization before anything runs.</div></div>
+ <h2 class="reveal" style="margin-top:52px">Architecture</h2>
+ <p class="lead">A staged pipeline carries each scan from discovery to a report your team can trust.</p>
+ <div class="arch-panel reveal">
+  <div class="arch-head"><h3>Inside a scan</h3><p>Coverage, checks, proof and reporting stay separate, so a model score can never quietly become a confirmed vulnerability.</p></div>
+  <div class="arch-summary"><div><b>7</b>Endpoints tested</div><div><b>16</b>Vulnerability checks</div><div><b>4</b>Findings raised</div><div><b>1</b>Confirmed with proof</div></div>
+  <div class="segbar" aria-label="Severity distribution"><i class="seg-crit"></i><i class="seg-high"></i><i class="seg-med"></i><i class="seg-low"></i></div>
+  <div class="seg-labels"><span>Critical 1</span><span>High 1</span><span>Medium 1</span><span>Low 1</span></div>
+  <div class="arch-tabs" role="tablist" aria-label="Architecture stages">
+   <button type="button" class="active" data-arch-tab="0">Discover</button><button type="button" data-arch-tab="1">Scan</button><button type="button" data-arch-tab="2">Verify</button><button type="button" data-arch-tab="3">Report</button>
+  </div>
+  <div class="arch-grid">
+   <div class="arch-col active"><header><small>STAGE 01</small><b>Discover</b></header>
+    <div class="arch-node"><i>◎</i><div><b>Target API</b><span>Authorized URL, confirmed before scanning</span></div></div>
+    <div class="arch-node"><i>☰</i><div><b>Endpoint inventory</b><span>Methods, paths and coverage per endpoint</span></div></div>
+    <div class="arch-node"><i>⇪</i><div><b>OpenAPI discovery</b><span>Exposed specification read automatically</span></div></div></div><div class="arch-chev">›</div>
+   <div class="arch-col"><header><small>STAGE 02</small><b>Scan</b></header>
+    <div class="arch-node"><i>⌁</i><div><b>Scanner Engine</b><span>16 vulnerability checks on discovered endpoints</span></div></div>
+    <div class="arch-node"><i>⚿</i><div><b>Authentication</b><span>Optional bearer, API key or cookie for protected routes</span></div></div>
+    <div class="arch-node"><i>◉</i><div><b>Live findings</b><span>Confirmed, Suspected and Informational as they arrive</span></div></div></div><div class="arch-chev">›</div>
+   <div class="arch-col"><header><small>STAGE 03</small><b>Verify</b></header>
+    <div class="arch-node"><i>✓</i><div><b>Proof Verification</b><span>Confirmed only with a stored proof record</span></div></div>
+    <div class="arch-node"><i>◐</i><div><b>Scoring</b><span>Evidence score; models advise, never confirm</span></div></div>
+    <div class="arch-node"><i>▣</i><div><b>Proof viewer</b><span>Baseline vs test response, secrets redacted</span></div></div></div><div class="arch-chev">›</div>
+   <div class="arch-col"><header><small>STAGE 04</small><b>Report</b></header>
+    <div class="arch-node"><i>⬢</i><div><b>Database</b><span>Users, scans, findings and proof; history deletes in 24h</span></div></div>
+    <div class="arch-node"><i>⬇</i><div><b>Exports</b><span>PDF, JSON, HTML and SARIF after every scan</span></div></div></div>
+    <div class="arch-node"><i>→</i><div><b>Fix first</b><span>Most serious confirmed finding first</span></div></div></div>
+  </div>
+  <div class="arch-funnel"><b>4 raw findings</b><span>→</span><b>1 Suspected</b><span>→</span><b>1 Confirmed with proof</b><span>→</span><b class="fix">Fix F-01 first</b></div>
+  <div class="arch-proof"><h4>Proof viewer</h4><div class="big">Confirmed</div><div class="mini-row"><span>F-01 BOLA / IDOR</span><b>Confirmed</b></div><div class="mini-row"><span>Baseline vs test</span><b>Shown</b></div></div>
+ </div>
+ <p class="form-help">Some probes can change state on the target. Scan staging first where possible, and only scan targets you are authorized to test.</p>
 </div>
 {% endblock %}

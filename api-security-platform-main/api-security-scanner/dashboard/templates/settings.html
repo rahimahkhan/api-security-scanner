@@ -3,21 +3,10 @@
 {% block content %}
 <div class="page-header"><h1>Settings</h1></div>
 <div class="settings-grid">
- <div class="card"><h3>Account</h3>
-  <p>Username <b>{{ user.username if user else current_username or '' }}</b>{% if user and user.email %} · {{ user.email }}{% endif %}</p>
-  <p class="form-help">Role: {{ (user.role if user else 'user') or 'user' }}</p></div>
  <div class="card"><h3>Appearance</h3>
   <label class="radio-row"><input type="radio" name="appearance" value="light"> Light</label>
   <label class="radio-row"><input type="radio" name="appearance" value="dark"> Dark</label>
   <p class="form-help">Saved on this device.</p></div>
- <div class="card"><h3>Security</h3>
-  {% if firebase_configured %}
-  <div class="form-group"><label for="cur-pass">Current password</label><input type="password" id="cur-pass" autocomplete="current-password"></div>
-  <div class="form-group"><label for="new-pass">New password</label><input type="password" id="new-pass" autocomplete="new-password"></div>
-  <button class="btn btn-outline" id="change-pass" type="button">Change password</button>
-  <p class="form-help" id="pass-msg" role="status"></p>
-  {% else %}<p class="form-help">Password change needs Firebase Authentication configured on this server.</p>{% endif %}
-  <p><a href="{{ url_for('dashboard.forgot_password') }}">Forgot password?</a></p></div>
  <div class="card"><h3>Scan Settings</h3>
   <div class="form-group"><label for="set-budget">Endpoint budget</label>
   <input type="number" id="set-budget" min="1" max="300" placeholder="e.g. 40">
@@ -49,19 +38,4 @@
  });
 })();
 </script>
-{% if firebase_configured %}
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script>
-firebase.initializeApp({{ firebase_config | tojson }});
-document.getElementById("change-pass").addEventListener("click",function(){
- var msg=document.getElementById("pass-msg"),user=firebase.auth().currentUser;
- if(!user){msg.textContent="Sign in again, then change your password.";return}
- var cred=firebase.auth.EmailAuthProvider.credential(user.email,document.getElementById("cur-pass").value);
- user.reauthenticateWithCredential(cred).then(function(){return user.updatePassword(document.getElementById("new-pass").value)})
- .then(function(){msg.textContent="Password changed."})
- .catch(function(){msg.textContent="Could not change password. Check your current password and the new password rules."});
-});
-</script>
-{% endif %}
 {% endblock %}

@@ -30,7 +30,7 @@
             <a class="wordmark logo" href="{{ url_for('dashboard.dashboard') }}">Xploiter</a><button class="back-btn" id="app-back" type="button">&larr; Back</button>
             {% endblock %}
         </div>
-        <div class="topbar-right"><a class="icon-btn" href="{{ url_for('dashboard.alerts') }}" title="Notifications">&#128276;<span class="alert-badge" id="alert-badge" {% if not alert_count %}hidden{% endif %}>{{ alert_count or 0 }}</span></a><span class="crumbs">{{ current_username or "" }}</span></div>
+        <div class="topbar-right"><a class="icon-btn" href="{{ url_for('dashboard.alerts') }}" title="Notifications">&#128276;<span class="alert-badge" id="alert-badge" {% if not alert_count %}hidden{% endif %}>{{ alert_count or 0 }}</span></a>{% if is_authenticated %}<div class="user-menu profile-menu"><button type="button" class="user-menu-btn profile-btn" id="account-btn" aria-haspopup="true" aria-expanded="false" aria-controls="account-dropdown">{{ current_username or current_email or "Account" }} <span aria-hidden="true">▾</span></button><div class="user-dropdown profile-dropdown" id="account-dropdown" role="menu"><a href="{{ url_for('dashboard.my_account') }}" role="menuitem">Account</a><a href="{{ url_for('dashboard.settings') }}" role="menuitem">Settings</a><hr><a href="{{ url_for('dashboard.logout') }}" role="menuitem">Log out</a></div></div>{% else %}<a class="user-menu-btn" href="{{ url_for('dashboard.login') }}">Log in</a>{% endif %}</div>
     </header>
 
     <div class="app-body">
@@ -44,10 +44,8 @@
             <a href="{{ url_for('dashboard.reports') }}" class="{% if request.endpoint == 'dashboard.reports' %}active{% endif %}">Reports</a>
             <a href="{{ url_for('dashboard.vuln_guide') }}" class="{% if request.endpoint == 'dashboard.vuln_guide' %}active{% endif %}">Vulnerability Guide</a>
             <a href="{{ url_for('dashboard.ai_assistant') }}" class="{% if request.endpoint == 'dashboard.ai_assistant' %}active{% endif %}">AI Assistant</a>
-            <a href="{{ url_for('dashboard.settings') }}" class="{% if request.endpoint == 'dashboard.settings' %}active{% endif %}">Settings</a>
             {% if is_admin %}<a href="{{ url_for('dashboard.admin_overview') }}" class="{% if request.endpoint and request.endpoint.startswith('dashboard.admin') %}active{% endif %}">Admin</a>{% endif %}
-            <div class="sidebar-foot"><div>{{ current_email or current_username or "" }}</div>
-            {% if is_authenticated %}<a href="{{ url_for('dashboard.logout') }}">Log out</a>{% else %}<a href="{{ url_for('dashboard.login') }}">Log in</a>{% endif %}</div>
+            <div class="sidebar-foot"><div>{{ current_email or current_username or "" }}</div></div>
         </aside>
         <div class="nav-scrim" id="nav-scrim"></div>
 
@@ -78,6 +76,7 @@
         <a href="{{ url_for('dashboard.targets') }}">Scanned APIs</a>
         <a href="{{ url_for('dashboard.vuln_guide') }}">Vulnerability Guide</a>
         <a href="{{ url_for('dashboard.alerts') }}">Alerts</a>
+        <a href="{{ url_for('dashboard.my_account') }}">Account</a>
         <a href="{{ url_for('dashboard.settings') }}">Settings</a>
         {% if is_authenticated %}
         <a href="{{ url_for('dashboard.logout') }}">Logout</a>

@@ -18,10 +18,6 @@ try {
    live in-progress rendering reads the exact same wording the server
    uses for the completed view, so the two can never drift apart. #}
 <script type="application/json" id="friendly-map">{{ friendly_map | tojson }}</script>
-{# Same pattern for the verification steps (dashboard/verification_steps.py):
-   the live rendering substitutes the exact templates the server renders
-   the completed view from. #}
-<script type="application/json" id="verification-map">{{ verification_map | tojson }}</script>
 {# Chart.js powers this page's severity/attack charts (via dashboard.js on
    DOMContentLoaded); loaded only here instead of on every app page. #}
 <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
@@ -55,7 +51,7 @@ try {
 {% block content %}
 <div class="results-head">
     <div>
-        <h1>Scan results</h1>
+        <h1>Results</h1>
         <p class="target-url">{{ session_data.target_url }}</p>
     </div>
     <div class="view-toggle" role="group" aria-label="Results view: simple or technical">
@@ -190,63 +186,6 @@ try {
         var el = document.getElementById(id);
         if (el) { el.textContent = value; }
     }
-    // Verification steps: mirrors dashboard/verification_steps.py
-    // exactly — same embedded templates, same substitution rules, so
-    // a finding shows the same steps live and on the completed page.
-    var VMAP = {};
-    try { VMAP = JSON.parse(document.getElementById("verification-map").textContent) || {}; } catch (e) { VMAP = {}; }
-    function verifyRender(f, variant) {
-        var t = VMAP[f.attack_type] || VMAP._generic || null;
-        if (!t || !t[variant]) { return null; }
-        var url = String(f.url || "").trim() || "the page in this finding";
-        var method = String(f.method || "GET").toUpperCase() || "GET";
-        var param = String(f.parameter || "").trim();
-        var payload = String(f.request_payload || "").trim() || t.payload || "";
-        if (payload.length > 160) { payload = payload.slice(0, 157) + "..."; }
-        var proof = (f.proof_detail && typeof f.proof_detail === "object") ? f.proof_detail : {};
-        var evidence = String(proof.actual || proof.reason || "").trim();
-        if (evidence.length > 300) { evidence = evidence.slice(0, 297) + "..."; }
-        var origin = "the site";
-        try { origin = new URL(url).origin || origin; } catch (e) { /* keep fallback */ }
-        var subs = {
-            url: url, method: method,
-            param: param || "the tested parameter",
-            field: param ? "the '" + param + "' input field" : "the input field",
-            payload: payload, origin: origin
-        };
-        function sub(s) {
-            var out = String(s == null ? "" : s);
-            Object.keys(subs).forEach(function(k) {
-                out = out.split("{" + k + "}").join(subs[k]);
-            });
-            return out;
-        }
-        var block = t[variant];
-        var expected = sub(block.expected);
-        if (variant === "technical" && evidence) {
-            expected = "Evidence recorded by the scan: " + evidence;
-        }
-        return {
-            title: (VMAP._titles || {})[variant] || "",
-            note: t.observational ? ((VMAP._notes || {})[variant] || "") : "",
-            steps: (block.steps || []).map(sub),
-            expected: expected,
-            safe: sub(block.safe)
-        };
-    }
-    function verifyBlockHtml(f, variant) {
-        var v = verifyRender(f, variant);
-        if (!v) { return ""; }
-        var expLabel = variant === "simple" ? "You will see:" : "Expected:";
-        var safeLabel = variant === "simple" ? "If the site were safe:" : "Safe control:";
-        var items = v.steps.map(function(s) { return "<li>" + esc(s) + "</li>"; }).join("");
-        return '<div class="verify-block live-verify ' + (variant === "simple" ? "simple-only" : "tech-only") + '">' +
-            '<p class="verify-title">' + esc(v.title) + "</p>" +
-            (v.note ? '<p class="verify-note">' + esc(v.note) + "</p>" : "") +
-            '<ol class="verify-steps">' + items + "</ol>" +
-            '<p class="verify-line"><strong>' + expLabel + "</strong> " + esc(v.expected) + "</p>" +
-            '<p class="verify-line"><strong>' + safeLabel + "</strong> " + esc(v.safe) + "</p></div>";
-    }
     var STATUS_RANK = { "Confirmed": 0, "Suspected": 1, "Informational": 2 };
     function updateLiveHeaders() {
         var total = seenList.length;
@@ -328,8 +267,7 @@ try {
             (meta ? '<span class="found-in-line">' + esc(meta) + "</span>" : "") +
             "</span>" +
             '<span class="' + verdictClass(a.status) + '">' + esc(verdictFor(a.status)) + "</span></div>";
-        a.row.innerHTML = tech + verifyBlockHtml(f, "technical")
-            + simple + verifyBlockHtml(f, "simple");
+        a.row.innerHTML = tech + simple;
         var cnt = a.row.querySelector(".live-attack-count");
         if (cnt) { cnt.textContent = a.count > 1 ? "×" + a.count + " probes" : ""; }
     }
@@ -511,17 +449,6 @@ try {
                         {% if inst.payload %}<p class="instance-payload">Payload: <code>{{ inst.payload }}</code></p>{% endif %}
                     </div>
                     {% endfor %}
-                    {% if v.verify_technical %}
-                    <div class="verify-block">
-                        <p class="verify-title">Reproduction</p>
-                        {% if v.verify_technical.note %}<p class="verify-note">{{ v.verify_technical.note }}</p>{% endif %}
-                        <ol class="verify-steps">
-                            {% for step in v.verify_technical.steps %}<li>{{ step }}</li>{% endfor %}
-                        </ol>
-                        <p class="verify-line"><strong>Expected:</strong> {{ v.verify_technical.expected }}</p>
-                        <p class="verify-line"><strong>Safe control:</strong> {{ v.verify_technical.safe }}</p>
-                    </div>
-                    {% endif %}
                     {% if v.top_finding_id %}<p class="attack-detail-link"><a href="{{ url_for('dashboard.finding_detail', finding_id=v.top_finding_id) }}" class="btn-sm">Full detail: {{ v.attack_type }}</a></p>{% endif %}
                 </div>
             </details>
@@ -538,17 +465,6 @@ try {
                 </div>
                 <p class="plain-sentence">{{ v.plain_sentence }}</p>
                 {% if v.found_in_text or v.tested_text %}<p class="found-in">{{ v.found_in_text }}{% if v.found_in_text and v.tested_text %} · {% endif %}{{ v.tested_text }}</p>{% endif %}
-                {% if v.verify_simple %}
-                <div class="verify-block">
-                    <p class="verify-title">Verify it yourself</p>
-                    {% if v.verify_simple.note %}<p class="verify-note">{{ v.verify_simple.note }}</p>{% endif %}
-                    <ol class="verify-steps">
-                        {% for step in v.verify_simple.steps %}<li>{{ step }}</li>{% endfor %}
-                    </ol>
-                    <p class="verify-line"><strong>You will see:</strong> {{ v.verify_simple.expected }}</p>
-                    <p class="verify-line"><strong>If the site were safe:</strong> {{ v.verify_simple.safe }}</p>
-                </div>
-                {% endif %}
                 {% if v.recommendation %}<p class="attack-fix"><strong>Fix:</strong> {{ v.recommendation }}</p>{% endif %}
                 {% if v.top_finding_id %}
                 <div class="ai-solution">

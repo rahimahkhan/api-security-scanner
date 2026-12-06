@@ -96,3 +96,54 @@ def test_live_preview_corrections():
     assert '[data-theme="dark"] .public-nav .links a.active{background:#1d4ed8;color:#fff}' in css
     assert '[data-theme="dark"] .logo,[data-theme="dark"] .wordmark.logo{color:#fff!important}' in css
     assert ".screen-frame-wide{max-width:860px" in css
+
+def test_hover_dark_sidebar_and_profile_menu():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    base = (root / "dashboard/templates/base_app.html").read_text()
+    css = (root / "dashboard/static/css/style.css").read_text()
+    js = (root / "dashboard/static/js/dashboard.js").read_text()
+    settings = (root / "dashboard/templates/settings.html").read_text()
+    account = (root / "dashboard/templates/account.html").read_text()
+    # Profile dropdown with Account/Settings/Log out, aria + Escape
+    assert 'id="account-btn"' in base and 'aria-expanded="false"' in base
+    assert "dashboard.my_account" in base and "dashboard.settings" in base and "dashboard.logout" in base
+    assert 'setAttribute("aria-expanded"' in js and '"Escape"' in js
+    # Settings removed from left sidebar (only dropdown + mobile sheet keep it)
+    sidebar = base.split('<aside class="sidebar"')[1].split('</aside>')[0]
+    assert "Settings" not in sidebar
+    # Password change lives on Account, not Settings
+    assert 'id="change-pass"' in account and 'id="change-pass"' not in settings
+    assert "Member since" in account
+    # Hover blue/white + dark sidebar white text
+    assert '[data-theme="dark"] .sidebar a{color:#fff!important}' in css
+    assert ".btn:hover" in css and ".sidebar a:hover" in css and "background:#1d4ed8!important;color:#fff!important" in css
+
+def test_account_page_ok():
+    client = _app(auth=False).test_client()
+    assert client.get("/account").status_code in (200, 302)
+
+def test_how_it_works_matches_prototype():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    how = (root / "dashboard/templates/how_it_works.html").read_text()
+    css = (root / "dashboard/static/css/style.css").read_text()
+    js = (root / "dashboard/static/js/dashboard.js").read_text()
+    for marker in ("Where proof sits in the flow","Architecture","Inside a scan",
+                   "Interface","Scanner Engine","Database","Target API",
+                   "Proof Verification","OpenAPI discovery","arch-tabs","nodex"):
+        assert marker in how
+    assert ".reveal{" in css and "IntersectionObserver" in js
+    client = _app().test_client()
+    assert client.get("/how-it-works").status_code == 200
+
+def test_login_signup_forms_shown_logged_out_and_logged_in():
+    app = _app()
+    client = app.test_client()
+    for path in ("/login", "/signup", "/forgot-password"):
+        assert client.get(path).status_code == 200
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+    for path in ("/login", "/signup", "/forgot-password"):
+        res = client.get(path)
+        assert res.status_code == 200, path
