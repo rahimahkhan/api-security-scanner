@@ -610,8 +610,30 @@ table.data tbody tr:hover { background: var(--card-2); }
 /* ---------- Auth pages (dark, per wireframe) ---------- */
 .auth-page {
     min-height: 100vh; display: flex; flex-direction: column;
-    background: #0d1526; color: #e8edf7; font-family: var(--font);
+    position: relative; isolation: isolate;
+    background: linear-gradient(180deg, #101c38 0%, #0d1526 55%, #0b1220 100%);
+    color: #e8edf7; font-family: var(--font);
     padding: 1rem 1rem 2rem;
+}
+/* Blurred homepage backdrop (2026-12-06): the auth card used to open
+   on a flat blank background. Behind it now sits a full-viewport,
+   dimmed evocation of the homepage hero — the site's own navy +
+   royal-blue glows and a giant blurred X mark — built purely from
+   CSS gradients and the brand glyph: no iframe, no image assets, no
+   extra requests. The card itself is opaque white, so form contrast
+   is exactly what it was. */
+.auth-page::before {
+    content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+    background:
+        radial-gradient(58rem 30rem at 50% -6rem, rgba(37, 99, 235, 0.38), rgba(37, 99, 235, 0) 62%),
+        radial-gradient(40rem 26rem at 88% 108%, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0) 65%),
+        radial-gradient(34rem 22rem at 6% 96%, rgba(37, 99, 235, 0.16), rgba(37, 99, 235, 0) 65%);
+}
+.auth-page::after {
+    content: "X"; position: fixed; z-index: -1; pointer-events: none;
+    right: -6vmin; top: 6vh;
+    font-family: var(--font); font-weight: 800; font-size: 58vmin; line-height: 1;
+    color: rgba(96, 165, 250, 0.13); filter: blur(26px);
 }
 .auth-top { display: flex; align-items: center; justify-content: space-between; max-width: 900px; width: 100%; margin: 0 auto 1.5rem; }
 .auth-top a.back-home { color: #7ea4f5; font-size: 0.92rem; font-weight: 600; }
@@ -681,6 +703,13 @@ table.data tbody tr:hover { background: var(--card-2); }
 [data-theme="light"] .auth-top a.back-home { color: #2563eb; }
 [data-theme="light"] .auth-top .theme-toggle { color: #475569; }
 [data-theme="light"] .auth-foot { color: #64748b; }
+[data-theme="light"] .auth-page::before {
+    background:
+        radial-gradient(58rem 30rem at 50% -6rem, rgba(37, 99, 235, 0.20), rgba(37, 99, 235, 0) 62%),
+        radial-gradient(40rem 26rem at 88% 108%, rgba(56, 189, 248, 0.10), rgba(56, 189, 248, 0) 65%),
+        radial-gradient(34rem 22rem at 6% 96%, rgba(37, 99, 235, 0.10), rgba(37, 99, 235, 0) 65%);
+}
+[data-theme="light"] .auth-page::after { color: rgba(37, 99, 235, 0.10); }
 
 /* ---------- Scan progress banner (results page) ---------- */
 .scan-progress-banner .progress-bar { height: 10px; background: var(--bg-soft); border-radius: 999px; overflow: hidden; margin-top: 0.7rem; }
@@ -996,6 +1025,22 @@ html[data-results-view="technical"] .simple-only { display: none !important; }
 }
 .plain-sentence-line { display: block; font-size: 0.85rem; color: var(--text-2); margin-top: 0.15rem; }
 .found-in-line { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
+/* Verification steps (2026-12-06): one clean block per finding —
+   numbered steps, one expected-output line, one safe-contrast line.
+   Block layout only, so it stays readable at ~360px. */
+.verify-block {
+    margin-top: 0.6rem; padding: 0.65rem 0.8rem;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card); overflow-wrap: anywhere;
+}
+.verify-block-flat { margin-top: 0; border: none; padding: 0; background: transparent; }
+.verify-title { font-size: 0.82rem; font-weight: 700; color: var(--text); margin: 0 0 0.4rem; }
+.verify-note { font-size: 0.82rem; color: var(--muted); margin: 0 0 0.4rem; }
+.verify-steps { margin: 0 0 0.45rem 1.15rem; font-size: 0.86rem; color: var(--text-2); }
+.verify-steps li { margin-bottom: 0.28rem; }
+.verify-steps li:last-child { margin-bottom: 0; }
+.verify-line { font-size: 0.86rem; color: var(--text-2); margin: 0.3rem 0 0; }
+.live-verify { margin: 0.45rem 0 0.2rem; }
 @media (max-width: 720px) {
     .live-finding-flex { gap: 0.45rem; }
 }

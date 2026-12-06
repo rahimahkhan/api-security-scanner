@@ -150,6 +150,41 @@ class PDFReportGenerator:
                             f"&nbsp;&nbsp;&nbsp;&nbsp;<i>Fix: "
                             f"{_xml_escape(str(v.get('recommendation')))}</i>",
                             body_style))
+                    # Verification steps (2026-12-06): the same
+                    # reproduction block the results page shows,
+                    # built from the same templates.
+                    from dashboard.verification_steps import verification_for
+                    _inst0 = (v.get("instances") or [{}])[0]
+                    _tech = verification_for({
+                        "attack_type": v.get("attack_type"),
+                        "url": v.get("url") or "",
+                        "method": v.get("method") or g.get("method") or "GET",
+                        "parameter": _inst0.get("parameter") or "",
+                        "request_payload": _inst0.get("payload") or "",
+                        "evidence": _inst0.get("evidence") or "",
+                        "finding_status": v.get("finding_status"),
+                    })["technical"]
+                    story.append(Paragraph(
+                        "&nbsp;&nbsp;&nbsp;&nbsp;<b>Reproduce:</b>",
+                        body_style))
+                    if _tech["note"]:
+                        story.append(Paragraph(
+                            f"&nbsp;&nbsp;&nbsp;&nbsp;"
+                            f"{_xml_escape(str(_tech['note']))}",
+                            body_style))
+                    for _n, _step in enumerate(_tech["steps"], 1):
+                        story.append(Paragraph(
+                            f"&nbsp;&nbsp;&nbsp;&nbsp;{_n}. "
+                            f"{_xml_escape(str(_step))}",
+                            body_style))
+                    story.append(Paragraph(
+                        f"&nbsp;&nbsp;&nbsp;&nbsp;<b>Expected:</b> "
+                        f"{_xml_escape(str(_tech['expected']))}",
+                        body_style))
+                    story.append(Paragraph(
+                        f"&nbsp;&nbsp;&nbsp;&nbsp;<b>Safe control:</b> "
+                        f"{_xml_escape(str(_tech['safe']))}",
+                        body_style))
                 story.append(Spacer(1, 8))
 
         # Top Risks (page 1) — grouped, deduplicated, highest score first
