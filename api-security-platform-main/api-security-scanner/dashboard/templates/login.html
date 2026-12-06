@@ -34,8 +34,8 @@
     <h2>Welcome back</h2>
     <p class="sub">Log in to run scans and review your results.</p>
 
-    <div class="error" id="error-box" style="display:none"></div>
-    <div class="message" id="info-box" {% if not registered %}style="display:none"{% endif %}>{% if registered %}Account created. Log in with the same username, email and password.{% endif %}</div>
+    <div class="error" id="error-box" role="alert" style="display:none"></div>
+    <div class="message" id="info-box" role="status" {% if not registered %}style="display:none"{% endif %}>{% if registered %}Account created. Log in with the same username, email and password.{% endif %}</div>
 
     {% if not firebase_configured %}
     <div class="error">Sign-in isn't set up on this server yet — the administrator needs to configure Firebase Authentication.</div>

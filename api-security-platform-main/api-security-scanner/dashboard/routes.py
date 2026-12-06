@@ -879,8 +879,6 @@ def results(session_id):
     # grouped data itself is untouched — these are extra display keys
     # the Simple rendering reads; Technical view ignores them.
     all_vulns = [v for g in endpoint_groups for v in g["vulns"]]
-    _finding_by_id = {d["id"]: d for d in finding_dicts
-                      if d.get("id") is not None}
     for v in all_vulns:
         info = friendly_for(v["attack_type"])
         v["friendly_title"] = info["friendly"]
@@ -890,26 +888,13 @@ def results(session_id):
         v["found_in_text"] = found_in_text(v.get("parameters") or [])
         n = v.get("finding_count") or 0
         v["tested_text"] = f"tested {n} ways" if n > 1 else ""
-        # Verification steps (2026-12-06): every finding carries the
-        # steps to check it by hand, parameterised from the strongest
-        # finding's own record (URL, payload, stored evidence) and
-        # its top parameter instance. Presentation only — the grouped
-        # data and counts are untouched.
-        _fd = _finding_by_id.get(v.get("top_finding_id")) or {}
-        _inst = v["instances"][0] if v.get("instances") else {}
-        _verify = verification_for({
-            "attack_type": v["attack_type"],
-            "url": _fd.get("url") or v.get("url") or "",
-            "method": _fd.get("method") or v.get("method") or "GET",
-            "parameter": _fd.get("parameter") or _inst.get("parameter") or "",
-            "request_payload": (_fd.get("request_payload")
-                                or _inst.get("payload") or ""),
-            "evidence": _inst.get("evidence") or "",
-            "proof_detail": _fd.get("proof_detail"),
-            "finding_status": v["finding_status"],
-        })
-        v["verify_simple"] = _verify["simple"]
-        v["verify_technical"] = _verify["technical"]
+        # Verification steps are NOT computed here any more
+        # (2026-12-06 UX round): the results list is compact — one
+        # row per attack linking to the finding's verification view —
+        # and finding_detail() computes the steps for the single
+        # finding being verified. (PR #18 originally rendered the
+        # blocks inline for every finding; with 60+ findings the page
+        # became endless, which is why they moved.)
     confirmed_names = confirmed_attack_names(all_vulns)
     confirmed_problems = sum(
         1 for v in all_vulns if v["finding_status"] == "Confirmed")
@@ -1028,6 +1013,24 @@ def finding_detail(finding_id):
         )
     _proof = _proof_detail(finding) if finding else None
     _verify = None
+    # Verification-view context (2026-12-06 UX round): this page IS the
+    # dedicated verification view for one finding — friendly overview
+    # wording, the session to go Back to, and Previous/Next neighbours
+    # in the same session (results order: status first, then risk).
+    _friendly = friendly_for(finding.attack_type) if finding else None
+    _session_id = getattr(finding, "session_id", None) if finding else None
+    _prev_id = _next_id = None
+    if finding and _session_id is not None:
+        def _rank(f):
+            return (0 if f.finding_status == "Confirmed" else
+                    1 if f.finding_status == "Suspected" else 2,
+                    -(f.risk_score or 0), str(f.id))
+        _siblings = sorted(get_session_findings(_session_id), key=_rank)
+        _ids = [f.id for f in _siblings]
+        if finding.id in _ids:
+            _i = _ids.index(finding.id)
+            _prev_id = _ids[_i - 1] if _i > 0 else None
+            _next_id = _ids[_i + 1] if _i + 1 < len(_ids) else None
     if finding:
         _verify = verification_for({
             "attack_type": finding.attack_type,
@@ -1048,6 +1051,14 @@ def finding_detail(finding_id):
             finding.attack_type,
             finding.endpoint.url if finding and finding.endpoint else "",
             getattr(finding, "parameter", "") or "") if finding else [],
+        friendly_title=_friendly["friendly"] if _friendly else None,
+        proper_name=_friendly["name"] if _friendly else None,
+        plain_sentence=_friendly["sentence"] if _friendly else None,
+        verdict_text=verdict_label(finding.finding_status) if finding else None,
+        session_id=_session_id,
+        prev_finding_id=_prev_id,
+        next_finding_id=_next_id,
+        test_input=(getattr(finding, "request_payload", "") or "") if finding else "",
     )
 
 
@@ -1065,7 +1076,11 @@ def finding_latest():
     if best is None:
         return render_template("report.html", finding=None, proof_detail=None,
                                verify_simple=None, verify_technical=None,
-                               manual_steps=[], empty_state=True)
+                               manual_steps=[], empty_state=True,
+                               friendly_title=None, proper_name=None,
+                               plain_sentence=None, verdict_text=None,
+                               session_id=None, prev_finding_id=None,
+                               next_finding_id=None, test_input="")
     return redirect(url_for("dashboard.finding_detail", finding_id=best[1].id))
 
 @dashboard_bp.route("/export/<session_id>")

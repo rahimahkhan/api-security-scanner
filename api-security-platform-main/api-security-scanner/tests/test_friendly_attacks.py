@@ -267,7 +267,11 @@ def test_results_page_simple_view_default_content():
         assert "! Possible problem — needs a manual check" in html
         assert "Found in the 'id' input field" in html
         assert "tested 2 ways" in html
-        assert "Technical details" in html
+        # Compact results (2026-12-06 UX round): the per-attack
+        # "Technical details" expander moved to the finding's
+        # verification view — the list row links there instead.
+        assert "Technical details" not in html
+        assert "Verify yourself" in html
 
         # Technical rendering is still in the DOM, unchanged.
         assert "SQL_Injection" in html
