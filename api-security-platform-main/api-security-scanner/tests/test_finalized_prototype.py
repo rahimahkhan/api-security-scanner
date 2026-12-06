@@ -77,3 +77,22 @@ def test_scan_upload_invalid_openapi_rejected(monkeypatch):
         "openapi_file": (io.BytesIO(b'{"hello":1}'), "spec.json")}, content_type="multipart/form-data")
     assert res.status_code == 400
     assert b"not an OpenAPI" in res.data
+
+def test_live_preview_corrections():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    landing = (root / "dashboard/templates/landing.html").read_text()
+    public = (root / "dashboard/templates/base_public.html").read_text()
+    css = (root / "dashboard/static/css/style.css").read_text()
+    assert "Open app" not in public
+    assert "Log in" in public and "Sign up" in public
+    # Reports frame is an accurate HTML preview, not the Dashboard screenshot
+    assert landing.count("step4-toprisks") == 1
+    assert "step3-progress" not in landing
+    for fmt in ("PDF", "JSON", "HTML", "SARIF"):
+        assert fmt in landing
+    # Visible selected states + logo theme colours + capped tilted frames
+    assert ".sidebar a.active{background:#1d4ed8!important;color:#fff!important" in css
+    assert '[data-theme="dark"] .public-nav .links a.active{background:#1d4ed8;color:#fff}' in css
+    assert '[data-theme="dark"] .logo,[data-theme="dark"] .wordmark.logo{color:#fff!important}' in css
+    assert ".screen-frame-wide{max-width:860px" in css

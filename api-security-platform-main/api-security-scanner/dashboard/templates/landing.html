@@ -26,17 +26,23 @@
 <li><span class="n">03</span><div><b>Fix what is real</b><br>Review proof-backed findings and download your report.</div></li></ol></div>
 <div class="section"><div class="kicker">PROOF, NOT NOISE</div><h2>Confirmed and Suspected are never mixed up</h2>
 <figure class="screen-frame screen-frame-wide tilt-right"><div class="screen-title"><span class="screen-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>Results</b></div>
-<img src="{{ url_for('static', filename='img/how/step3-progress.png') }}" alt="Xploiter Results screen">
+<div class="screen-body"><div class="vs">
+<div class="preview-card"><span class="badge badge-confirmed">Confirmed</span> <span class="badge badge-critical">Critical</span><h3>F-01 · BOLA / IDOR</h3><p>Another user's record was returned. Baseline and test responses are shown side by side in the proof viewer.</p><b>Proof record attached</b></div>
+<div class="preview-card"><span class="badge badge-suspected">Suspected</span> <span class="badge badge-high">High</span><h3>F-02 · Reflected XSS</h3><p>A reflection was observed but not proven exploitable, so it stays Suspected until verified.</p><b>No proof record yet</b></div></div>
+<div class="stat-band"><div class="preview-card"><b>7</b>Endpoints tested</div><div class="preview-card"><b>4</b>Findings raised</div><div class="preview-card"><b>1</b>Confirmed with proof</div><div class="preview-card"><b>24h</b>History auto-deletes</div></div></div>
 <figcaption>Results — Confirmed findings carry proof; Suspected findings do not</figcaption></figure></div>
 <div class="section alt split"><div><div class="kicker">REPORTS</div><h2>Hand the result to your team</h2>
 <p class="lead">Download the same scan as PDF for people, JSON or SARIF for tooling, or HTML to share in a browser.</p></div>
 <figure class="screen-frame screen-frame-wide tilt-left"><div class="screen-title"><span class="screen-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>Reports</b></div>
-<img src="{{ url_for('static', filename='img/how/step4-toprisks.png') }}" alt="Xploiter Reports screen">
+<div class="screen-body">
+<div class="report-row"><span><b>api.example.com</b><br><small>4 findings · 1 Confirmed · 1 Suspected</small></span><span class="report-formats"><span class="btn btn-sm">PDF</span><span class="btn btn-sm">JSON</span><span class="btn btn-sm">HTML</span><span class="btn btn-sm">SARIF</span></span></div>
+<div class="report-row"><span><b>Endpoint inventory</b><br><small>7 endpoints tested with outcomes</small></span><span class="badge badge-confirmed">Included</span></div>
+<div class="report-row"><span><b>Proof records</b><br><small>Baseline vs test response for Confirmed findings</small></span><span class="badge badge-confirmed">Included</span></div></div>
 <figcaption>Reports — results and endpoint inventory ready to download</figcaption></figure></div>
 <div class="section split"><div><div class="kicker">AI SOLUTION</div><h2>Fix guidance for each finding</h2>
 <p class="lead">Open a finding, check its proof, then use Get AI Solution for clear fix guidance. The AI explains the fix; it does not change the finding, score or Confirmed/Suspected status.</p></div>
 <figure class="screen-frame screen-frame-wide tilt-right"><div class="screen-title"><span class="screen-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>Finding Detail</b></div>
-<div class="screen-body"><p><b>Proof viewer</b> — baseline vs test response.</p><p><b>Steps to verify manually</b> — check the finding yourself.</p><p><span class="btn btn-primary btn-sm">Get AI Solution</span></p></div>
+<div class="screen-body"><div class="preview-card"><h3>F-01 · BOLA / IDOR</h3><div class="mini-row"><span>Proof viewer</span><b>Baseline vs test</b></div><div class="mini-row"><span>Status</span><b>Confirmed</b></div><div class="mini-row"><span>Steps to verify manually</span><b>Included</b></div><p><span class="btn btn-primary btn-sm">Get AI Solution</span></p><p><b>AI solution:</b> Add a server-side ownership check before returning another user's record, then re-scan to verify the fix.</p></div></div>
 <figcaption>Finding Detail — proof first, then AI fix guidance</figcaption></figure></div>
 <div class="section alt faq"><div class="kicker">QUESTIONS</div><h2>Before you scan</h2>
 <details><summary>Do I need an OpenAPI specification?</summary><p>No. Xploiter discovers endpoints itself. If your API exposes an OpenAPI/Swagger specification, Xploiter also reads that endpoint list, which improves coverage.</p></details>
