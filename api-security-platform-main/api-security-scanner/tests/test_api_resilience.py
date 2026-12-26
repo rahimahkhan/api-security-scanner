@@ -99,6 +99,8 @@ def test_api_session_404_stays_json_404(app, monkeypatch):
 
 def test_running_session_poll_is_cached(app, fs_session):
     client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["guest_scan_ids"] = ["AzLY0ESj752tf3Y0Yimb"]
     r1 = client.get("/api/sessions/AzLY0ESj752tf3Y0Yimb")
     r2 = client.get("/api/sessions/AzLY0ESj752tf3Y0Yimb")
     assert r1.status_code == 200 and r2.status_code == 200
@@ -111,6 +113,8 @@ def test_completed_session_poll_is_not_cached(app, fs_session):
     fs_session["session"] = _firestore_shaped_session(
         status="complete", done=10, total=10)
     client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["guest_scan_ids"] = ["AzLY0ESj752tf3Y0Yimb"]
     client.get("/api/sessions/AzLY0ESj752tf3Y0Yimb")
     client.get("/api/sessions/AzLY0ESj752tf3Y0Yimb")
     assert fs_session["findings_calls"] == 2

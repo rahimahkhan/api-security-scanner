@@ -357,9 +357,9 @@ try {
     }, 2000);
 })();
 </script>
-{% elif session_data.status == "failed" %}
+{% elif session_data.status in ("failed", "cancelled") %}
 <div class="card scan-failed-banner">
-    <h3>Scan failed</h3>
+    <h3>Scan {{ session_data.status }}</h3>
     <p>The background scan did not complete &mdash; this can happen if the server restarted mid-scan. Start a new scan to try again.</p>
 </div>
 {% endif %}

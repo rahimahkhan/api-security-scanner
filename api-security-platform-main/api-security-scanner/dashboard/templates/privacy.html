@@ -1,0 +1,33 @@
+{% extends "base_public.html" %}
+
+{% block title %}Privacy notice — Xploiter{% endblock %}
+
+{% block content %}
+<h1 style="font-size:2.4rem; font-weight:800; margin-bottom:1.2rem;">Privacy notice</h1>
+
+<div class="card mb-2">
+  <h3>Information used to provide Xploiter</h3>
+  <p>Xploiter uses account details supplied during registration, target addresses submitted for authorised scanning, discovered endpoints, findings, proof records and scan status. Target authentication values supplied for a scan are used for that scan and are not stored in scan history, findings, proof records or reports. Passwords, tokens and query strings in a submitted target URL are removed before the target address is stored or displayed.</p>
+</div>
+
+<div class="card mb-2">
+  <h3>Scan history and guest results</h3>
+  <p>Registered-user scan history is scheduled for removal 24 hours after scan completion, subject to cleanup processing, and can be deleted earlier by the user. Guest results are temporary, are not saved account history, and are accessible only from the browser session that launched the guest scan. If that browser session is lost, the guest result may no longer be accessible.</p>
+</div>
+
+<div class="card mb-2">
+  <h3>AI assistance</h3>
+  <p>AI Assistant and AI Solution are available to signed-in users. When live AI assistance is used, the assistant receives the user's question and a minimised summary of the latest completed scan containing score, severity, finding counts by status, endpoint count and finding categories; it does not contain the target address or scan session identifier.</p>
+  <p>An AI Solution request contains the finding category, status, severity, HTTP method, canonical endpoint path, parameter name and existing recommendation. Payloads, proof text, response bodies, credentials, target host and query string are not sent for AI solutions.</p>
+</div>
+
+<div class="card mb-2">
+  <h3>Your controls</h3>
+  <p>Signed-in users can export their account data, delete individual scans, delete all scans or delete their account from Settings. Account deletion removes the local account and scan data and deletes the corresponding identity-provider account when identity services are configured.</p>
+</div>
+
+<div class="card mb-2">
+  <h3>Authorised testing</h3>
+  <p>Only scan test or staging systems you own or are authorised to test. Scan evidence may contain endpoint paths, parameter names and response characteristics and should be handled as sensitive security information.</p>
+</div>
+{% endblock %}

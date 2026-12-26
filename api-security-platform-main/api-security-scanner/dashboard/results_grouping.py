@@ -181,6 +181,10 @@ def build_finding_stats(finding_dicts):
         "critical_any": sum(
             1 for d in dicts
             if severity_key(d.get("severity")) == "Critical"),
+        "critical_confirmed": sum(
+            1 for d in dicts
+            if severity_key(d.get("severity")) == "Critical"
+            and (d.get("finding_status") or "Informational") == "Confirmed"),
     }
 
 

@@ -78,7 +78,7 @@
 
         <label class="terms">
             <input type="checkbox" id="terms" required>
-            <span>I will only scan APIs I own or am authorized to test, and accept the terms.</span>
+            <span>I will only scan APIs I own or am authorized to test, and accept the terms and <a href="{{ url_for('dashboard.privacy') }}" target="_blank" rel="noopener">privacy notice</a>.</span>
         </label>
 
         <button type="submit" class="btn-primary" id="signup-btn">Create account</button>
@@ -88,7 +88,7 @@
     <p class="switch">Already have an account? <a href="{{ url_for('dashboard.login') }}">Log in</a></p>
 </div>
 
-<p class="auth-foot">Use only on APIs you own or are authorized to test.</p>
+<p class="auth-foot">Use only on APIs you own or are authorized to test. <a href="{{ url_for('dashboard.privacy') }}">Privacy notice</a></p>
 <script src="{{ url_for('static', filename='js/dashboard.js', v=app_version) }}"></script>
 <script>
 function togglePw(id, btn) {

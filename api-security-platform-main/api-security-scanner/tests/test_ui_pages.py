@@ -87,8 +87,8 @@ def test_public_pages_need_no_login():
 # Login is optional: visitors can browse every page without an account.
 # Only personal/destructive areas still require login.
 PUBLIC_PAGES = ["/dashboard", "/new-scan", "/history", "/targets",
-                "/reports", "/notifications", "/vuln-guide", "/ai-assistant", "/"]
-LOGIN_REQUIRED_PAGES = ["/settings"]
+                "/reports", "/notifications", "/vuln-guide", "/"]
+LOGIN_REQUIRED_PAGES = ["/settings", "/ai-assistant"]
 
 
 def test_app_pages_are_public_when_logged_out():
@@ -189,13 +189,13 @@ def test_auth_pages_restyled():
 
 
 # ------------------------------------------------------------------ scans ---
-def test_cancel_scan_marks_session_failed():
+def test_cancel_scan_marks_session_cancelled():
     client = _app().test_client()
     s = save_scan_session(target_url="http://cancel.test", status="running")
     try:
         res = client.post(f"/scan/{s.id}/cancel")
         assert res.status_code == 302
-        assert get_session_for_user(s.id, None).status == "failed"
+        assert get_session_for_user(s.id, None).status == "cancelled"
     finally:
         delete_session(s.id)
 
@@ -249,7 +249,7 @@ def test_start_scan_with_auth(monkeypatch):
         "target_url": "http://example.test",
         "auth_type": "bearer",
         "auth_value": "sekret",
-        "authorized": "yes",
+        "authorized": "yes", "test_environment_confirmed": "yes",
     })
     try:
         assert res.status_code == 302
