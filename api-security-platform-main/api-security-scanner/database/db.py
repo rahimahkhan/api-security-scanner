@@ -566,7 +566,7 @@ def clear_live_results(session_id) -> None:
     live_store.clear_results(session_id)
 
 
-def fail_scan_session(session_id, error: str = ""):
+def fail_scan_session(session_id, error: str = "", status: str = "failed"):
     """Mark a background scan as failed so the UI stops polling it.
     A live scan's partial findings are persisted as its result payload
     first, exactly as the legacy incremental writes used to leave them
@@ -576,8 +576,8 @@ def fail_scan_session(session_id, error: str = ""):
                               or entry["endpoints"]):
         if error:
             logger.error(f"Scan session {session_id} failed: {error}")
-        return _persist_terminal(session_id, "failed")
-    result = _backend.fail_scan_session(session_id, error)
+        return _persist_terminal(session_id, status)
+    result = _backend.fail_scan_session(session_id, error, status=status)
     _notify_session_write(session_id)
     return result
 

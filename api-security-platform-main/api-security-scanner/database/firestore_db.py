@@ -527,14 +527,14 @@ def complete_scan_session(session_id, overall_risk_score: float,
     return _doc_to_ns(doc_ref.get())
 
 
-def fail_scan_session(session_id, error: str = ""):
+def fail_scan_session(session_id, error: str = "", status: str = "failed"):
     """Mark a background scan as failed so the UI stops polling it."""
     doc_ref = _fs().collection("scan_sessions").document(str(session_id))
     if not doc_ref.get().exists:
         return None
     if error:
         logger.error(f"Scan session {session_id} failed: {error}")
-    doc_ref.update({"status": "failed", "scan_end_time": _now()})
+    doc_ref.update({"status": status, "scan_end_time": _now()})
     return _doc_to_ns(doc_ref.get())
 
 

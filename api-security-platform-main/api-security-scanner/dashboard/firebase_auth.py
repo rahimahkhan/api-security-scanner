@@ -64,6 +64,13 @@ def verify_firebase_token(id_token: str) -> dict:
     return fb_auth.verify_id_token(id_token)
 
 
+def delete_firebase_user(firebase_uid: str) -> None:
+    """Delete the identity-provider account for a local user."""
+    _admin_app()
+    from firebase_admin import auth as fb_auth
+    fb_auth.delete_user(firebase_uid)
+
+
 def reset_admin_app_cache() -> None:
     """Test helper: drop the cached Admin app so each test re-initialises."""
     global _admin_app_instance

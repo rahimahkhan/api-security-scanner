@@ -73,7 +73,7 @@ def test_scan_upload_invalid_openapi_rejected(monkeypatch):
     import dashboard.routes as routes
     monkeypatch.setattr(routes, "_get_validate_target_url", lambda: (lambda u: (True, u)))
     client = _app(auth=False).test_client()
-    res = client.post("/scan", data={"target_url": "https://api.example.com", "authorized": "yes",
+    res = client.post("/scan", data={"target_url": "https://api.example.com", "authorized": "yes", "test_environment_confirmed": "yes",
         "openapi_file": (io.BytesIO(b'{"hello":1}'), "spec.json")}, content_type="multipart/form-data")
     assert res.status_code == 400
     assert b"not an OpenAPI" in res.data

@@ -32,6 +32,7 @@ from dashboard.auth_validators import (
     validate_signup_email, password_strength_error, EMAIL_RE)
 from dashboard.firebase_auth import (
     firebase_web_config, firebase_configured, verify_firebase_token,
+    delete_firebase_user,
 )
 from dashboard.results_grouping import (
     build_finding_stats, canonical_path, group_findings, summarize_findings,
@@ -136,13 +137,13 @@ def _scan_worker(target_url: str, session_id: int, extra_headers=None, imported_
             pass
     finally:
         stop_heartbeat.set()
-        # A user-cancelled scan stays failed even if the worker just finished.
+        # A user-cancelled scan stays cancelled even if the worker just finished.
         # Ids are normalized to str on both sides: on the SQL backend the
         # worker's session id is an int while the cancel route receives a
         # URL string. Without this the check never matches on SQL.
         if str(session_id) in _cancelled_scans:
             try:
-                fail_scan_session(session_id, "Cancelled by user")
+                fail_scan_session(session_id, "Cancelled by user", status="cancelled")
             except Exception:
                 pass
         # The worker is done with this scan either way: drop it from the
@@ -244,6 +245,25 @@ def get_current_user_id():
     if not is_auth_enabled():
         return None
     return session.get("user_id")
+
+
+def _record_guest_scan(session_id) -> None:
+    """Bind a guest scan to this browser session when auth is enabled."""
+    if is_auth_enabled() and get_current_user_id() is None:
+        ids = list(session.get("guest_scan_ids") or [])
+        if str(session_id) not in ids:
+            ids.append(str(session_id))
+        session["guest_scan_ids"] = ids[-20:]
+
+
+def _can_access_scan(session_id, owner_id) -> bool:
+    """Registered ownership, plus same-browser access for guest scans."""
+    if not is_auth_enabled():
+        return True
+    user_id = get_current_user_id()
+    if user_id is not None:
+        return str(owner_id) == str(user_id)
+    return owner_id is None and str(session_id) in (session.get("guest_scan_ids") or [])
 
 
 def _visible_sessions():
@@ -523,10 +543,13 @@ def _build_alerts(user_id, sessions=None):
     for s in sessions:
         when = s.scan_start_time.strftime("%Y-%m-%d %H:%M") if s.scan_start_time else ""
         target = s.target_url
-        if (s.status or "complete") == "failed":
+        if (s.status or "complete") in ("failed", "cancelled"):
             alerts.append({
-                "id": f"failed-{s.id}", "kind": "failed", "label": "Failed",
-                "message": f"Scan of {target} could not reach the target.",
+                "id": f"failed-{s.id}", "kind": "failed",
+                "label": "Cancelled" if s.status == "cancelled" else "Failed",
+                "message": (f"Scan of {target} was cancelled."
+                            if s.status == "cancelled" else
+                            f"Scan of {target} could not reach the target."),
                 "when": when, "url": url_for("dashboard.new_scan"), "action": "Try again",
             })
         elif (s.status or "complete") == "running":
@@ -534,18 +557,20 @@ def _build_alerts(user_id, sessions=None):
         else:
             stats = _session_finding_stats(s)
             if stats is not None:
-                critical = stats.get("critical_any", 0)
+                critical = stats.get("critical_confirmed", 0)
             else:
                 _findings = get_session_findings(s.id)
                 critical = sum(
-                    1 for f in _findings if severity_key(f.severity) == "Critical"
+                    1 for f in _findings
+                    if severity_key(f.severity) == "Critical"
+                    and f.finding_status == "Confirmed"
                 )
                 _maybe_backfill_stats(
                     s, _finding_dicts(_findings, s.target_url))
             if critical:
                 alerts.append({
                     "id": f"critical-{s.id}", "kind": "critical", "label": "Critical",
-                    "message": f"Scan of {target} finished with {critical} critical finding{'s' if critical != 1 else ''}.",
+                    "message": f"Scan of {target} finished with {critical} confirmed critical finding{'s' if critical != 1 else ''}.",
                     "when": when, "url": url_for("dashboard.results", session_id=s.id), "action": "View results",
                 })
             alerts.append({
@@ -791,6 +816,8 @@ def start_scan():
 
     if not _authorization_confirmed(request.form.get("authorized")):
         return "Please confirm you are authorized to test this target.", 400
+    if not _authorization_confirmed(request.form.get("test_environment_confirmed")):
+        return "Please confirm this is a test or staging environment.", 400
     extra_headers = _auth_headers_from_form()
     imported_endpoints = None
     spec_file = request.files.get("openapi_file")
@@ -819,22 +846,24 @@ def start_scan():
     if max_endpoints:
         launch_kwargs["max_endpoints"] = max_endpoints
     session_id = _launch_background_scan(normalized_or_reason, user_id=get_current_user_id(), **launch_kwargs)
+    _record_guest_scan(session_id)
     return redirect(url_for("dashboard.results", session_id=session_id))
 
 
 @dashboard_bp.route("/scan/<session_id>/cancel", methods=["POST"])
 def cancel_scan(session_id):
-    """Cancel a running scan: mark it failed so polling stops.
+    """Cancel a running scan: mark it cancelled so polling stops.
 
     The worker checks the cancelled set when the pipeline returns, so a
     late finish can't resurrect the session back to "complete".
     """
-    if not get_session_for_user(session_id, get_current_user_id()):
+    session_obj = get_session_for_user(session_id, get_current_user_id())
+    if not session_obj or not _can_access_scan(session_id, getattr(session_obj, "user_id", None)):
         return "Session not found", 404
     # Normalized to str: the worker compares str(session id) too, so cancel
     # works on the SQL backend (int ids) as well as Firestore (string ids).
     _cancelled_scans.add(str(session_id))
-    fail_scan_session(session_id, "Cancelled by user")
+    fail_scan_session(session_id, "Cancelled by user", status="cancelled")
     request_stop(session_id)  # tell the worker to stop launching/continuing endpoints
     return redirect(url_for("dashboard.results", session_id=session_id))
 
@@ -842,7 +871,7 @@ def cancel_scan(session_id):
 def results(session_id):
     user_id = get_current_user_id()
     session_data = get_session_for_user(session_id, user_id)
-    if not session_data:
+    if not session_data or not _can_access_scan(session_id, getattr(session_data, "user_id", None)):
         return "Session not found", 404
 
     # If the worker died (restart/crash), the row would sit at "running"
@@ -1008,7 +1037,7 @@ def finding_detail(finding_id):
         owner_id = finding.session.user_id if finding.session else None
         # Guests (None) may only see findings from ownerless sessions;
         # logged-in users only their own. Never skip this check.
-        if str(owner_id) != str(user_id):
+        if not _can_access_scan(getattr(finding, "session_id", None), owner_id):
             finding = None
     if finding:
         current_app.logger.info(
@@ -1095,7 +1124,7 @@ def export_report(session_id):
     fmt = request.args.get("format", "pdf").lower()
     user_id = get_current_user_id()
     session_obj = get_session_for_user(session_id, user_id)
-    if not session_obj:
+    if not session_obj or not _can_access_scan(session_id, getattr(session_obj, "user_id", None)):
         return "Session not found", 404
 
     session_data = {
@@ -1304,8 +1333,8 @@ def compare():
     for raw in request.args.getlist("ids"):
         for part in raw.split(","):
             part = part.strip()
-            if part.isdigit():
-                ids.append(int(part))
+            if part:
+                ids.append(int(part) if part.isdigit() else part)
     compared = []
     for sid in ids[:4]:
         s = get_session_for_user(sid, user_id)
@@ -1439,6 +1468,14 @@ def delete_my_scans():
 @login_required
 def delete_my_account():
     user_id = get_current_user_id()
+    user = get_user_by_id(user_id)
+    firebase_uid = getattr(user, "firebase_uid", None) if user else None
+    if firebase_uid and firebase_configured():
+        try:
+            delete_firebase_user(firebase_uid)
+        except Exception:
+            logger.exception("Identity deletion failed for user %s", user_id)
+            return redirect(url_for("dashboard.settings"))
     delete_user(user_id)
     session.clear()
     return redirect(url_for("dashboard.landing"))
@@ -1456,6 +1493,7 @@ def vuln_guide():
 
 
 @dashboard_bp.route("/ai-assistant")
+@login_required
 def ai_assistant():
     return render_template("ai_assistant.html",
                            prefill=(request.args.get("q") or "").strip() or None,
@@ -1473,16 +1511,23 @@ def _assistant_scan_context():
     s = sessions[0]
     findings = get_session_findings(s.id)
     types = sorted({f.attack_type for f in findings})
+    status_counts = {
+        status: sum(1 for f in findings if f.finding_status == status)
+        for status in ("Confirmed", "Suspected", "Informational")
+    }
     return (
-        f"Latest scan: session {s.id}, target {s.target_url}, "
-        f"score {s.overall_risk_score}/100 ({s.overall_severity}), "
-        f"{s.total_vulnerabilities_found} findings across "
-        f"{s.total_endpoints_found} endpoints. "
+        f"Latest completed scan: score {s.overall_risk_score}/100 "
+        f"({s.overall_severity}), {s.total_vulnerabilities_found} findings "
+        f"across {s.total_endpoints_found} endpoints. "
+        f"Confirmed: {status_counts['Confirmed']}; "
+        f"Suspected: {status_counts['Suspected']}; "
+        f"Informational: {status_counts['Informational']}. "
         f"Finding types: {', '.join(types) if types else 'none'}."
     )
 
 
 @dashboard_bp.route("/api/assistant/ask", methods=["POST"])
+@login_required
 @rate_limited(limit=assistant_limit(), scope="assistant")
 def assistant_ask():
     data = request.get_json(silent=True) or {}
@@ -1500,6 +1545,7 @@ def assistant_ask():
 
 
 @dashboard_bp.route("/api/findings/<finding_id>/ai-solution", methods=["POST"])
+@login_required
 @rate_limited(limit=assistant_limit(), scope="assistant")
 def finding_ai_solution(finding_id):
     """AI remediation steps for one finding the current user may view."""
@@ -1627,6 +1673,11 @@ def about():
     return render_template("about.html", active_page="about")
 
 
+@dashboard_bp.route("/privacy")
+def privacy():
+    return render_template("privacy.html", active_page="privacy")
+
+
 @dashboard_bp.route("/contact")
 def contact():
     return render_template("contact.html", active_page="contact")
@@ -1657,13 +1708,13 @@ def api_list_sessions():
 @dashboard_bp.route("/api/sessions/<session_id>", methods=["GET"])
 def api_get_session(session_id):
     user_id = get_current_user_id()
-    cache_key = f"{session_id}:{user_id}"
+    session_obj = get_session_for_user(session_id, user_id)
+    if not session_obj or not _can_access_scan(session_id, getattr(session_obj, "user_id", None)):
+        return jsonify({"status": "error", "message": "Session not found"}), 404
+    cache_key = f"{session_id}:{user_id}:{','.join(session.get('guest_scan_ids') or [])}"
     hit = _session_payload_cache.get(cache_key)
     if hit and _time_module.monotonic() - hit[0] < _SESSION_PAYLOAD_TTL_SECONDS:
         return jsonify(hit[1]), 200
-    session_obj = get_session_for_user(session_id, user_id)
-    if not session_obj:
-        return jsonify({"status": "error", "message": "Session not found"}), 404
 
     # Reap scans whose worker died, so API pollers see a terminal state.
     reap_stale_scan(session_obj)
@@ -1754,6 +1805,10 @@ def api_trigger_scan():
     authorized = req_json.get("authorized", request.form.get("authorized"))
     if not _authorization_confirmed(authorized):
         return jsonify({"status": "error", "message": "Please confirm you are authorized to test this target."}), 400
+    test_environment_confirmed = req_json.get(
+        "test_environment_confirmed", request.form.get("test_environment_confirmed"))
+    if not _authorization_confirmed(test_environment_confirmed):
+        return jsonify({"status": "error", "message": "Please confirm this is a test or staging environment."}), 400
 
     # Run in the background: return 202 immediately so long scans never hit
     # HTTP timeouts. Poll GET /api/sessions/<id> (scan_status) for completion.
@@ -1766,6 +1821,7 @@ def api_trigger_scan():
             return jsonify({"status": "error", "message": str(exc)}), 400
     launch_kwargs = {"imported_endpoints": imported_endpoints} if imported_endpoints else {}
     session_id = _launch_background_scan(normalized_or_reason, user_id=get_current_user_id(), **launch_kwargs)
+    _record_guest_scan(session_id)
     return jsonify({
         "status": "accepted",
         "message": "Scan started in background; poll the session until scan_status is complete.",

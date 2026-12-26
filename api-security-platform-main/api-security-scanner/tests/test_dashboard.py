@@ -66,7 +66,7 @@ def test_dashboard_api_scan_uses_shared_pipeline_and_returns_sarif_url(monkeypat
         return session.id
 
     monkeypatch.setattr("dashboard.routes._launch_background_scan", fake_launch)
-    response = client.post("/api/scan", json={"target_url": "http://example.test", "authorized": True})
+    response = client.post("/api/scan", json={"target_url": "http://example.test", "authorized": True, "test_environment_confirmed": True})
     assert response.status_code == 202
     payload = response.get_json()
     assert payload["status"] == "accepted"
@@ -97,7 +97,7 @@ def test_dashboard_form_scan_uses_shared_pipeline(monkeypatch):
         return session.id
 
     monkeypatch.setattr("dashboard.routes._launch_background_scan", fake_launch)
-    response = client.post("/scan", data={"target_url": "http://example.test", "authorized": "yes"})
+    response = client.post("/scan", data={"target_url": "http://example.test", "authorized": "yes", "test_environment_confirmed": "yes"})
     assert response.status_code == 302
     assert response.headers["Location"].endswith(f"/results/{session.id}")
     assert calls == ["http://example.test"]
@@ -129,7 +129,7 @@ def test_dashboard_csrf_enforcement():
     assert token is not None
 
     # Form post with valid CSRF token passes validation
-    res_good = client.post("/scan", data={"target_url": "http://example.test", "authorized": "yes", "csrf_token": token})
+    res_good = client.post("/scan", data={"target_url": "http://example.test", "authorized": "yes", "test_environment_confirmed": "yes", "csrf_token": token})
     # Will attempt to scan or redirect
     assert res_good.status_code in (302, 500)
 

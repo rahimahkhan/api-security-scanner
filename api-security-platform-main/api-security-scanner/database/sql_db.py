@@ -446,13 +446,13 @@ def complete_scan_session(
     finally:
         db.close()
 
-def fail_scan_session(session_id: int, error: str = "") -> Optional[ScanSession]:
+def fail_scan_session(session_id: int, error: str = "", status: str = "failed") -> Optional[ScanSession]:
     """Mark a background scan as failed so the UI stops polling it."""
     db = SessionLocal()
     try:
         session_obj = db.query(ScanSession).filter(ScanSession.id == session_id).first()
         if session_obj:
-            session_obj.status = "failed"
+            session_obj.status = status
             session_obj.scan_end_time = datetime.utcnow()
             if error:
                 logger.error(f"Scan session {session_id} failed: {error}")

@@ -15,7 +15,7 @@ def test_api_scan_requires_authorization(monkeypatch):
                     {"target_url": "http://example.test", "authorized": "no"}):
         assert client.post("/api/scan", json=payload).status_code == 400
     assert calls == []
-    ok = client.post("/api/scan", json={"target_url": "http://example.test", "authorized": True})
+    ok = client.post("/api/scan", json={"target_url": "http://example.test", "authorized": True, "test_environment_confirmed": True})
     assert ok.status_code == 202 and len(calls) == 1
     _limiter.reset()
 
