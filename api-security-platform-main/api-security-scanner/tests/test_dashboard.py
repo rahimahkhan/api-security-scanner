@@ -66,7 +66,7 @@ def test_dashboard_api_scan_uses_shared_pipeline_and_returns_sarif_url(monkeypat
         return session.id
 
     monkeypatch.setattr("dashboard.routes._launch_background_scan", fake_launch)
-    response = client.post("/api/scan", json={"target_url": "http://example.test"})
+    response = client.post("/api/scan", json={"target_url": "http://example.test", "authorized": True})
     assert response.status_code == 202
     payload = response.get_json()
     assert payload["status"] == "accepted"

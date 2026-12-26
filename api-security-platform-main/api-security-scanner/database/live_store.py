@@ -155,6 +155,18 @@ def add_finding(session_id, finding: dict) -> int:
         return len(entry["findings"]) - 1
 
 
+def clear_results(session_id):
+    with _lock:
+        entry = _entries.get(_key(session_id))
+        if entry is not None:
+            entry["endpoints"] = []
+            entry["findings"] = []
+            entry["total_vulnerabilities_found"] = 0
+            entry["overall_risk_score"] = 0.0
+            entry["overall_severity"] = "Low"
+            entry["finding_stats"] = None
+
+
 def snapshot(session_id):
     """A shallow-copied view of the entry (lists copied) for readers."""
     with _lock:

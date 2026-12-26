@@ -66,6 +66,30 @@ def _host_resolves_to_public_ip(host: str) -> bool:
     return not any(_is_private_ip(addr) for addr in addresses)
 
 
+def sanitize_url_for_storage(url: Any) -> str:
+    """Return a URL safe to store/display: no userinfo, query or fragment."""
+    if not isinstance(url, str) or not url.strip():
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(url.strip())
+        host = parsed.hostname or ""
+        if parsed.scheme not in ("http", "https") or not host:
+            return ""
+        netloc = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        if parsed.port:
+            netloc = f"{netloc}:{parsed.port}"
+        return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path or "", "", ""))
+    except (ValueError, TypeError):
+        return ""
+
+
+def sanitize_urls_in_text(text: Any) -> Any:
+    """Sanitize HTTP(S) URLs embedded in stored evidence text."""
+    if not isinstance(text, str):
+        return text
+    return re.sub(r"https?://[^\s\"'<>]+", lambda m: sanitize_url_for_storage(m.group(0)) or "[redacted-url]", text)
+
+
 def validate_target_url(target_url: Any) -> "tuple[bool, str]":
     """Validate a scan target. Returns (True, normalized_url) or (False, reason).
 

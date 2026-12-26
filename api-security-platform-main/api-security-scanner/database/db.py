@@ -36,6 +36,7 @@ else:
 
 from config.logging_config import logger
 from database import live_store, result_payload
+from core.target_validation import sanitize_url_for_storage, sanitize_urls_in_text
 
 # ---------------------------------------------------------------------------
 # Session-write hooks (CI flake fix, 2026-12-03).
@@ -208,6 +209,10 @@ def begin_live_scan(session_id) -> None:
 # ---------------------------------------------------------------------------
 
 def save_scan_session(*args, **kwargs):
+    if "target_url" in kwargs:
+        kwargs["target_url"] = sanitize_url_for_storage(kwargs["target_url"])
+    elif args:
+        args = (sanitize_url_for_storage(args[0]),) + args[1:]
     result = _backend.save_scan_session(*args, **kwargs)
     target_url = kwargs.get("target_url") or (args[0] if args else "")
     live_store.register(
@@ -240,6 +245,7 @@ def delete_session(session_id) -> bool:
 # ---------------------------------------------------------------------------
 
 def save_endpoint(session_id, url: str, method: str = "GET"):
+    url = sanitize_url_for_storage(url)
     entry = live_store.get(session_id)
     if entry is None:
         return _backend.save_endpoint(session_id, url, method)
@@ -273,6 +279,7 @@ def save_finding(
     proof_detail=None,
     parameter: str = "",
 ):
+    proof_detail = sanitize_urls_in_text(proof_detail)
     entry = live_store.get(session_id)
     if entry is None:
         return _backend.save_finding(
@@ -553,6 +560,10 @@ def complete_scan_session(session_id, overall_risk_score: float,
         finding_stats=finding_stats)
     _notify_session_write(session_id)
     return result
+
+
+def clear_live_results(session_id) -> None:
+    live_store.clear_results(session_id)
 
 
 def fail_scan_session(session_id, error: str = ""):

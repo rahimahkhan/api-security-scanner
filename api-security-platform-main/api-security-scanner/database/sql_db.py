@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config.settings import DATABASE_URL, IS_MYSQL, IS_REMOTE_DB
 from config.logging_config import logger
+from core.target_validation import sanitize_url_for_storage, sanitize_urls_in_text
 from database.models import Base, ScanSession, Endpoint, Finding, Report, User
 
 if not IS_REMOTE_DB:
@@ -187,7 +188,7 @@ def save_scan_session(
     db = SessionLocal()
     try:
         session_obj = ScanSession(
-            target_url=target_url,
+            target_url=sanitize_url_for_storage(target_url),
             scan_start_time=datetime.utcnow(),
             total_endpoints_found=total_endpoints,
             total_vulnerabilities_found=total_vulnerabilities,
@@ -357,7 +358,7 @@ def save_endpoint(session_id: int, url: str, method: str = "GET") -> Endpoint:
     try:
         endpoint_obj = Endpoint(
             session_id=session_id,
-            url=url,
+            url=sanitize_url_for_storage(url),
             method=method.upper()
         )
         db.add(endpoint_obj)
@@ -395,7 +396,7 @@ def save_finding(
             finding_status=finding_status,
             severity=severity,
             risk_score=risk_score,
-            proof_detail=proof_detail,
+            proof_detail=sanitize_urls_in_text(proof_detail),
             signature_triggered=signature_triggered,
             ml_score=ml_score,
             lstm_score=lstm_score,

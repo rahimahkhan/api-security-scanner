@@ -47,6 +47,7 @@ from dashboard import assistant as assistant_engine
 from dashboard.manual_verify import manual_verify_steps
 from core.rate_limit import rate_limited, scan_limit, assistant_limit
 from core.concurrency import request_stop
+from core.target_validation import sanitize_url_for_storage
 
 
 def __getattr__(name):
@@ -102,6 +103,12 @@ HEARTBEAT_INTERVAL_SECONDS = 60
 # "Scan in progress..." forever. Must comfortably exceed the worst legitimate
 # single-endpoint time (bounded by ENDPOINT_DISPATCH_TIMEOUT in main.py).
 PROGRESS_STALL_AFTER_SECONDS = int(os.getenv("PROGRESS_STALL_AFTER_SECONDS", "900"))
+
+
+def _authorization_confirmed(value) -> bool:
+    if value is True:
+        return True
+    return isinstance(value, str) and value.strip().lower() in {"yes", "true", "1"}
 
 
 def _scan_worker(target_url: str, session_id: int, extra_headers=None, imported_endpoints=None, max_endpoints=None) -> None:
@@ -170,7 +177,7 @@ def _launch_background_scan(target_url: str, user_id=None, extra_headers=None, i
         name=f"scan-{session_obj.id}",
     )
     thread.start()
-    logger.info(f"Launched background scan {session_obj.id} for {target_url}")
+    logger.info(f"Launched background scan {session_obj.id} for {sanitize_url_for_storage(target_url)}")
     return session_obj.id
 
 
@@ -782,7 +789,7 @@ def start_scan():
     if not valid:
         return f"Invalid target URL: {normalized_or_reason}", 400
 
-    if request.form.get("authorized") != "yes":
+    if not _authorization_confirmed(request.form.get("authorized")):
         return "Please confirm you are authorized to test this target.", 400
     extra_headers = _auth_headers_from_form()
     imported_endpoints = None
@@ -1744,6 +1751,9 @@ def api_trigger_scan():
     valid, normalized_or_reason = _get_validate_target_url()(target_url)
     if not valid:
         return jsonify({"status": "error", "message": f"Invalid target_url: {normalized_or_reason}"}), 400
+    authorized = req_json.get("authorized", request.form.get("authorized"))
+    if not _authorization_confirmed(authorized):
+        return jsonify({"status": "error", "message": "Please confirm you are authorized to test this target."}), 400
 
     # Run in the background: return 202 immediately so long scans never hit
     # HTTP timeouts. Poll GET /api/sessions/<id> (scan_status) for completion.
@@ -1760,7 +1770,7 @@ def api_trigger_scan():
         "status": "accepted",
         "message": "Scan started in background; poll the session until scan_status is complete.",
         "session_id": session_id,
-        "target_url": normalized_or_reason,
+        "target_url": sanitize_url_for_storage(normalized_or_reason),
         "status_url": url_for("dashboard.api_get_session", session_id=session_id),
         "results_url": url_for("dashboard.results", session_id=session_id),
         "sarif_url": url_for("dashboard.export_report", session_id=session_id, format="sarif"),

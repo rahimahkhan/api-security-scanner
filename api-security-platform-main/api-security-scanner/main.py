@@ -12,7 +12,7 @@ from typing import List, Dict, Any, Optional
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from config.logging_config import logger
-from core.target_validation import validate_target_url
+from core.target_validation import validate_target_url, sanitize_url_for_storage
 from core.discovery import EndpointDiscovery
 from core.request_engine import RequestEngine, dataset_bound_param
 from core.response_parser import ResponseParser
@@ -20,7 +20,7 @@ from detection.signature import SignatureDetector
 from detection.ml_model import MLAnomalyDetector
 from detection.deep_learning import ResponseBodyModelDetector
 from detection.risk_scorer import RiskScorer
-from database.db import init_db, save_scan_session, save_endpoint, save_finding, complete_scan_session, fail_scan_session, update_scan_progress, get_session, get_session_findings, get_session_for_user, set_session_total_endpoints, begin_live_scan
+from database.db import init_db, save_scan_session, save_endpoint, save_finding, complete_scan_session, fail_scan_session, clear_live_results, update_scan_progress, get_session, get_session_findings, get_session_for_user, set_session_total_endpoints, begin_live_scan
 from database.models import parse_skipped_endpoints
 from dashboard.results_grouping import summarize_findings, severity_key, VULN_STATUSES, build_finding_stats
 from ml_pipeline.telemetry_schema import build_telemetry_record
@@ -1253,6 +1253,23 @@ def _get_detectors():
         return _detectors
 
 
+def _target_access_failure(statuses):
+    """Return a terminal failure reason for uniformly unusable baselines."""
+    values = []
+    for status in statuses or []:
+        try:
+            values.append(int(status))
+        except (TypeError, ValueError):
+            values.append(0)
+    if not values:
+        return None
+    if all(status in (0, 408) for status in values):
+        return "Target unreachable: no HTTP response was received."
+    if all(status in (401, 403) for status in values):
+        return "Target authentication rejected: every endpoint returned 401 or 403."
+    return None
+
+
 def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: bool = False, session_id: int = None,
                  extra_headers: Optional[Dict[str, str]] = None, imported_endpoints=None, max_endpoints=None):
     """Run the full scan pipeline.
@@ -1273,7 +1290,7 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
     print("\n" + "="*65)
     print("      API SECURITY & ANOMALY DETECTION PLATFORM")
     print("="*65)
-    print(f" Target Base URL : {target_url}\n")
+    print(f" Target Base URL : {sanitize_url_for_storage(target_url)}\n")
 
     # Web-launched scan: from here the session's endpoints, findings
     # and progress live in memory (database/live_store) and cost no
@@ -1621,6 +1638,9 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             {"type": "Baseline_Inspection", "payload": "", "method": "GET"}
         ]
 
+        _baseline_statuses = []
+        _baseline_status_lock = threading.Lock()
+
         def _scan_one_endpoint(idx, ep_info):
                 base_ep_url = ep_info["url"]
                 default_method = ep_info["method"]
@@ -1649,6 +1669,8 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                             baseline_req = second_baseline
                     except (TypeError, ValueError):
                         pass
+                with _baseline_status_lock:
+                    _baseline_statuses.append(baseline_req.get("status_code", 0))
                 baseline_telemetry = {
                     "status_code": baseline_req.get("status_code", 200),
                     "response_size": baseline_req.get("response_size", 0),
@@ -2070,6 +2092,12 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
             # already marked failed. Return without the roll-up so a stopped
             # scan is never resurrected as "complete".
             logger.warning("Scan %s was stopped; skipping final roll-up.", session_obj.id)
+            return session_obj.id if return_session_id else 0
+        _access_failure = _target_access_failure(_baseline_statuses)
+        if _access_failure:
+            clear_live_results(session_obj.id)
+            fail_scan_session(session_obj.id, _access_failure)
+            logger.warning("Scan %s failed target-access check: %s", session_obj.id, _access_failure)
             return session_obj.id if return_session_id else 0
 
         # --- Capability proof probes (capabilities round, 2026-12-07) ---

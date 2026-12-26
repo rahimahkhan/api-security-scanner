@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from typing import List, Optional
 
 from config.logging_config import logger
+from core.target_validation import sanitize_url_for_storage, sanitize_urls_in_text
 
 # ---------------------------------------------------------------------------
 # Firestore client resilience (online-retest follow-up, 2026-12-03).
@@ -255,7 +256,7 @@ def save_scan_session(
     db = _fs()
     data = dict(_SESSION_DEFAULTS)
     data.update({
-        "target_url": target_url,
+        "target_url": sanitize_url_for_storage(target_url),
         "scan_start_time": _now(),
         "total_endpoints_found": total_endpoints,
         "total_vulnerabilities_found": total_vulnerabilities,
@@ -402,7 +403,7 @@ def update_user_name(user_id, name) -> bool:
 def save_endpoint(session_id, url: str, method: str = "GET"):
     data = {
         "session_id": str(session_id),
-        "url": url,
+        "url": sanitize_url_for_storage(url),
         "method": (method or "GET").upper(),
         "created_at": _now(),
     }
@@ -446,7 +447,7 @@ def save_finding(
     _, ref = db.collection("findings").add({
         "session_id": str(session_id),
         "endpoint_id": str(endpoint_id) if endpoint_id else None,
-        "endpoint_url": ep_url,
+        "endpoint_url": sanitize_url_for_storage(ep_url),
         "endpoint_method": ep_method,
         "attack_type": attack_type,
         "finding_status": finding_status,
@@ -462,7 +463,7 @@ def save_finding(
         "response_status": response_status,
         "response_size": response_size,
         "response_time": response_time,
-        "proof_detail": proof_detail,
+        "proof_detail": sanitize_urls_in_text(proof_detail),
         "created_at": _now(),
     })
     return _doc_to_ns(ref.get())
