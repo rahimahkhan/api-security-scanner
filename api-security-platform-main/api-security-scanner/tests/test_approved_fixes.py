@@ -128,9 +128,34 @@ def test_account_deletion_identity_failure_aborts_local_delete(monkeypatch):
     res = client.post("/settings/delete-account")
     assert res.status_code == 302 and "/settings" in res.headers["Location"]
     assert deleted == []
+    assert b"Account deletion could not be completed" in client.get("/settings").data
     # Success path deletes identity first, then local user.
     order = []
     monkeypatch.setattr(routes, "delete_firebase_user", lambda uid: order.append(("identity", uid)))
     monkeypatch.setattr(routes, "delete_user", lambda uid: order.append(("local", uid)))
     res = client.post("/settings/delete-account")
     assert order == [("identity", user.firebase_uid), ("local", user.id)]
+
+
+def test_compare_does_not_leak_guest_scan_to_other_browser(monkeypatch):
+    _limiter.reset()
+    s = save_scan_session(target_url="http://guest-compare-secret.test", status="complete")
+    monkeypatch.setattr(routes, "_launch_background_scan", lambda *a, **k: s.id)
+    app = _app(auth=True); owner = app.test_client(); other = app.test_client()
+    try:
+        assert owner.post("/api/scan", json={"target_url":"http://guest-compare-secret.test",
+            "authorized":True, "test_environment_confirmed":True}).status_code == 202
+        assert b"guest-compare-secret.test" in owner.get(f"/compare?ids={s.id}").data
+        assert b"guest-compare-secret.test" not in other.get(f"/compare?ids={s.id}").data
+    finally:
+        delete_session(s.id); _limiter.reset()
+
+
+def test_cancel_does_not_change_finished_scan():
+    s = save_scan_session(target_url="http://finished.test", status="complete")
+    try:
+        res = _app().test_client().post(f"/scan/{s.id}/cancel")
+        assert res.status_code == 302
+        assert get_session_for_user(s.id, None).status == "complete"
+    finally:
+        delete_session(s.id)

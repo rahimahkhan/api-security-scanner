@@ -860,6 +860,8 @@ def cancel_scan(session_id):
     session_obj = get_session_for_user(session_id, get_current_user_id())
     if not session_obj or not _can_access_scan(session_id, getattr(session_obj, "user_id", None)):
         return "Session not found", 404
+    if session_obj.status != "running":
+        return redirect(url_for("dashboard.results", session_id=session_id))
     # Normalized to str: the worker compares str(session id) too, so cancel
     # works on the SQL backend (int ids) as well as Firestore (string ids).
     _cancelled_scans.add(str(session_id))
@@ -1338,7 +1340,7 @@ def compare():
     compared = []
     for sid in ids[:4]:
         s = get_session_for_user(sid, user_id)
-        if not s:
+        if not s or not _can_access_scan(sid, getattr(s, "user_id", None)):
             continue
         findings = get_session_findings(sid)
         fd = _finding_dicts(findings, s.target_url)
@@ -1421,7 +1423,8 @@ def my_account():
 @dashboard_bp.route("/settings")
 @login_required
 def settings():
-    return render_template("settings.html", notice=None, user=_current_user(),
+    notice = session.pop("settings_notice", None)
+    return render_template("settings.html", notice=notice, user=_current_user(),
                            firebase_config=firebase_web_config(),
                            firebase_configured=firebase_configured(),
                            ai_live=(assistant_engine.engine_mode() == "live"),
@@ -1475,6 +1478,10 @@ def delete_my_account():
             delete_firebase_user(firebase_uid)
         except Exception:
             logger.exception("Identity deletion failed for user %s", user_id)
+            session["settings_notice"] = (
+                "Account deletion could not be completed. "
+                "Your account and data have not been deleted; please try again."
+            )
             return redirect(url_for("dashboard.settings"))
     delete_user(user_id)
     session.clear()

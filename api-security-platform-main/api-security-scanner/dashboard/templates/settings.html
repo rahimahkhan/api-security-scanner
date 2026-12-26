@@ -2,6 +2,7 @@
 {% block title %}Settings — Xploiter{% endblock %}
 {% block content %}
 <div class="page-header"><h1>Settings</h1></div>
+{% if notice %}<div class="card" role="alert"><p>{{ notice }}</p></div>{% endif %}
 <div class="settings-grid">
  <div class="card"><h3>Appearance</h3>
   <label class="radio-row"><input type="radio" name="appearance" value="light"> Light</label>
