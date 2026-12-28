@@ -266,6 +266,13 @@ class RequestEngine:
             self._host_allow_cache[host] = cached
         return (True, "") if cached else (False, "target resolves to a private or internal address")
 
+    def _merged_headers(self, custom_headers=None, omit_headers=None):
+        headers = self.default_headers.copy()
+        if custom_headers:
+            headers.update(custom_headers)
+        omitted = {str(h).lower() for h in (omit_headers or [])}
+        return {k: v for k, v in headers.items() if k.lower() not in omitted}
+
     def send_request(
         self,
         method: str,
@@ -275,7 +282,9 @@ class RequestEngine:
         json_payload: Optional[Dict[str, Any]] = None,
         query_params: Optional[Dict[str, Any]] = None,
         form_data: Optional[Dict[str, Any]] = None,
-        follow_redirects: bool = True
+        follow_redirects: bool = True,
+        omit_headers: Optional[Any] = None,
+        disable_cookies: bool = False
     ) -> Dict[str, Any]:
         """
         Dispatches HTTP request to the target URL with provided payload and records performance metrics.
@@ -289,9 +298,7 @@ class RequestEngine:
         the raw 3xx response without any following.
         """
         method_upper = method.upper()
-        req_headers = self.default_headers.copy()
-        if custom_headers:
-            req_headers.update(custom_headers)
+        req_headers = self._merged_headers(custom_headers, omit_headers)
 
         payload_str = payload or ""
         params, data, json_data = _prepare_request_parts(
@@ -348,6 +355,8 @@ class RequestEngine:
                 cur_params, cur_data, cur_json = params, data, json_data
                 hops = 0
                 while True:
+                    if disable_cookies:
+                        client.cookies.clear()
                     with client.stream(
                         method=cur_method,
                         url=cur_url,
@@ -357,6 +366,8 @@ class RequestEngine:
                         headers=req_headers
                     ) as response:
                         elapsed_time = time.time() - start_time
+                        if disable_cookies:
+                            client.cookies.clear()
                         location = response.headers.get("location")
                         if follow_redirects and response.status_code in _REDIRECT_STATUSES and location:
                             if hops >= MAX_REDIRECT_HOPS:
@@ -427,7 +438,9 @@ class RequestEngine:
         json_payload: Optional[Dict[str, Any]] = None,
         query_params: Optional[Dict[str, Any]] = None,
         form_data: Optional[Dict[str, Any]] = None,
-        follow_redirects: bool = True
+        follow_redirects: bool = True,
+        omit_headers: Optional[Any] = None,
+        disable_cookies: bool = False
     ) -> Dict[str, Any]:
         """
         Asynchronously dispatches HTTP request using httpx.AsyncClient for high-throughput API testing.
@@ -436,9 +449,7 @@ class RequestEngine:
         like the sync path — see send_request.
         """
         method_upper = method.upper()
-        req_headers = self.default_headers.copy()
-        if custom_headers:
-            req_headers.update(custom_headers)
+        req_headers = self._merged_headers(custom_headers, omit_headers)
 
         payload_str = payload or ""
         params, data, json_data = _prepare_request_parts(
@@ -498,6 +509,8 @@ class RequestEngine:
                 cur_params, cur_data, cur_json = params, data, json_data
                 hops = 0
                 while True:
+                    if disable_cookies:
+                        client.cookies.clear()
                     async with client.stream(
                         method=cur_method,
                         url=cur_url,
@@ -507,6 +520,8 @@ class RequestEngine:
                         headers=req_headers
                     ) as response:
                         elapsed_time = time.time() - start_time
+                        if disable_cookies:
+                            client.cookies.clear()
                         location = response.headers.get("location")
                         if follow_redirects and response.status_code in _REDIRECT_STATUSES and location:
                             if hops >= MAX_REDIRECT_HOPS:

@@ -402,6 +402,98 @@ class SignatureDetector:
                  + f" >= required {required:.2f}s")
         return {"verdict": "confirmed", "proof": proof}
 
+
+    @staticmethod
+    def _is_placeholder_sensitive_value(field: str, value: str) -> bool:
+        """True for masked/example/placeholder credential or SSN values.
+
+        Sensitive-data confirmation requires a value that could plausibly
+        be a real exposed credential/SSN. Placeholder-only matches are
+        retained as Suspected leads rather than proof.
+        """
+        raw = str(value or "").strip().strip("\"'")
+        low = raw.lower().strip()
+        compact = re.sub(r"[^a-z0-9]", "", low)
+        if not compact or compact in {
+            "null", "none", "nil", "undefined", "true", "false", "na",
+            "notset", "notavailable", "redacted", "masked", "hidden",
+        }:
+            return True
+        # Masked values: ****, xxxx, ••••, ----, etc.
+        if re.fullmatch(r"[\*xX•·._\-#]+", raw):
+            return True
+        # Repeated character or short repeated pattern: 000000, abcabc.
+        if len(set(compact)) == 1:
+            return True
+        if len(compact) >= 4 and any(
+            len(compact) % n == 0 and compact == compact[:n] * (len(compact) // n)
+            for n in range(1, min(5, len(compact) // 2 + 1))
+        ):
+            return True
+        # Whole-value known placeholders only. A genuine secret that
+        # merely starts with/contain a placeholder word (for example
+        # test-9fK2xQ7mZ4pL8s) is not rejected.
+        known_placeholders = {
+            "example", "placeholder", "changeme", "change-me", "change_me",
+            "change-me-now", "yourpassword", "yoursecret", "yourtoken",
+            "yourapikey", "your-password", "your-secret", "your-token",
+            "your-api-key", "insertpassword", "insert-password",
+            "replaceme", "replace-me", "example-api-key", "example-token",
+            "example-secret", "test-token", "test-token-123", "test-api-key",
+            "test-secret", "demo-secret", "demo-secret-value", "demo-token",
+            "sample-token", "sample-secret", "dummy-token", "dummy-secret",
+            "fake-token", "fake-secret", "lorem-ipsum",
+        }
+        if low in known_placeholders or compact in {
+            re.sub(r"[^a-z0-9]", "", value) for value in known_placeholders
+        }:
+            return True
+        # Common placeholder/weak-example credentials, with optional
+        # trailing digits/symbols (password123, admin123, secret1234 is
+        # deliberately not listed: it may be a real weak credential).
+        if re.fullmatch(
+            r"(?:password|passwd|passw0rd|letmein|admin|administrator|"
+            r"apikey|api-key|access-token|default|guest|user)"
+            r"[\d!@#$%^&*._-]*",
+            low,
+        ):
+            return True
+        if field == "ssn":
+            return not SignatureDetector._is_valid_ssn(raw)
+        return False
+
+    @staticmethod
+    def _is_valid_ssn(value: str) -> bool:
+        m = re.fullmatch(r"(\d{3})-(\d{2})-(\d{4})", str(value or "").strip())
+        if not m:
+            return False
+        area, group, serial = (int(part) for part in m.groups())
+        if value.strip() in {"123-45-6789", "078-05-1120"}:
+            return False
+        return 1 <= area <= 665 and area != 666 and 1 <= group <= 99 and 1 <= serial <= 9999
+
+    @classmethod
+    def _sensitive_data_match(cls, body: str):
+        """Return (pattern, genuine) for credential/SSN matches in body."""
+        field_patterns = [
+            ("password", r"(?i)[\"']?password[\"']?\s*[:=]\s*[\"']([^\"']+)[\"']"),
+            ("secret_key", r"(?i)[\"']?secret_key[\"']?\s*[:=]\s*[\"']([^\"']+)[\"']"),
+            ("access_token", r"(?i)[\"']?access_token[\"']?\s*[:=]\s*[\"']([^\"']+)[\"']"),
+            ("api_key", r"(?i)[\"']?api_key[\"']?\s*[:=]\s*[\"']([^\"']+)[\"']"),
+            ("ssn", r"(?i)[\"']?ssn[\"']?\s*[:=]\s*[\"']([^\"']+)[\"']"),
+        ]
+        placeholder_pattern = None
+        for field, pattern in field_patterns:
+            for match in re.finditer(pattern, body or ""):
+                if not cls._is_placeholder_sensitive_value(field, match.group(1)):
+                    return pattern, True
+                placeholder_pattern = placeholder_pattern or pattern
+        for match in re.finditer(r"\b\d{3}-\d{2}-\d{4}\b", body or ""):
+            if cls._is_valid_ssn(match.group(0)):
+                return r"\b\d{3}-\d{2}-\d{4}\b", True
+            placeholder_pattern = placeholder_pattern or r"\b\d{3}-\d{2}-\d{4}\b"
+        return placeholder_pattern, False
+
     def analyze(self, telemetry_data: Dict[str, Any], baseline_telemetry: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
         Analyzes HTTP telemetry for known attack patterns and enforces strict Proof Verifiers.
@@ -1064,7 +1156,18 @@ class SignatureDetector:
             elif candidate_category == "Auth_Weakness":
                 auth_hdr = telemetry_data.get("request_headers", {}).get("Authorization", "")
                 is_jwt_alg_none = bool(re.search(r"(?i)alg\s*:\s*\"?none\"?", target_string)) or jwt_alg_none
-                has_sensitive_data = any(re.search(pat, resp_body, re.I) for pat in [r"\"email\":", r"\"password\":", r"\"admin\":", r"\"token\":"])
+                sensitive_fields = ["email", "password", "admin", "token"]
+                probe_sensitive_fields = {
+                    field for field in sensitive_fields
+                    if re.search(rf'"{field}"\s*:', resp_body, re.I)
+                }
+                baseline_sensitive_fields = {
+                    field for field in sensitive_fields
+                    if re.search(rf'"{field}"\s*:', baseline_body, re.I)
+                }
+                new_sensitive_fields = probe_sensitive_fields - baseline_sensitive_fields
+                has_sensitive_data = bool(new_sensitive_fields)
+                baseline_rejected = baseline_status in (401, 403)
                 # AUDIT-3: a public endpoint returning 200 with no auth header
                 # is not proof of an auth weakness — the probe must differ
                 # from the baseline (e.g. baseline 401 vs probe 200 with
@@ -1082,13 +1185,22 @@ class SignatureDetector:
                 # is merely accepted (200, no sensitive data) is a Suspected
                 # lead, matching the F3 doctrine (Confirm only when the
                 # forged token returns data the baseline could not see).
-                if (resp_status in [200, 201] and differential_signal and has_sensitive_data):
+                if resp_status in (401, 403):
+                    # Properly protected: invalid/manipulated credentials were
+                    # rejected, so there is no Broken Authentication finding.
+                    matched = False
+                    has_proof = False
+                    finding_status = "Informational"
+                    confidence = "Low"
+                    points = 0
+                    proof_of_concept = "Invalid or manipulated authentication was rejected; no Broken Authentication finding"
+                elif (baseline_rejected and resp_status in [200, 201] and has_sensitive_data):
                     matched = True
                     has_proof = True
                     finding_status = "Confirmed"
                     confidence = "High"
                     points = 40
-                    proof_of_concept = "Unauthenticated access or invalid auth token returned sensitive resource telemetry"
+                    proof_of_concept = "Rejected baseline (401/403) followed by 200/201 probe returning sensitive field(s) absent from baseline: " + ", ".join(sorted(new_sensitive_fields))
                 else:
                     matched = True
                     has_proof = False
@@ -1299,17 +1411,25 @@ class SignatureDetector:
         # reason as above: plaintext credentials in the response are
         # exposure as a property of the response, not of the probe.
         if not matched and resp_status not in [404, 401, 403, 405, 429, 502, 503, 504]:
-            for sens_pat in self.SENSITIVE_DATA_PATTERNS:
-                if re.search(sens_pat, resp_body):
-                    matched = True
-                    has_proof = True
-                    attack_type = "Sensitive_Data_Exposure"
-                    pattern_matched = sens_pat
-                    finding_status = "Confirmed"
-                    confidence = "High"
-                    points = 35
-                    proof_of_concept = f"Sensitive credentials exposed in response: {sens_pat}"
-                    break
+            sens_pat, genuine_sensitive_value = self._sensitive_data_match(resp_body)
+            if sens_pat and genuine_sensitive_value:
+                matched = True
+                has_proof = True
+                attack_type = "Sensitive_Data_Exposure"
+                pattern_matched = sens_pat
+                finding_status = "Confirmed"
+                confidence = "High"
+                points = 35
+                proof_of_concept = f"Non-placeholder sensitive credential/SSN value exposed in response: {sens_pat}"
+            elif sens_pat:
+                matched = True
+                has_proof = False
+                attack_type = "Sensitive_Data_Exposure"
+                pattern_matched = sens_pat
+                finding_status = "Suspected"
+                confidence = "Low"
+                points = 15
+                proof_of_concept = "Sensitive-looking field contains only a masked, placeholder, example or invalid-SSN value; real credential/SSN exposure not proven"
 
         # CORS policy checks. Two grades:
         # 1. Origin REFLECTION (active proof): the pipeline's CORS probe

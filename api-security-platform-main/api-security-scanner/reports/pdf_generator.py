@@ -123,7 +123,7 @@ class PDFReportGenerator:
                     f"<b>{i}. {_xml_escape(str(g.get('method', '')))} "
                     f"{_xml_escape(str(g.get('path', '')))}</b> "
                     f"— {_xml_escape(str(g.get('severity', '')))} / "
-                    f"{_xml_escape(str(g.get('finding_status', '')))} "
+                    f"{_xml_escape(str(g.get('top_risk_group', g.get('top_risk_group', g.get('finding_status', '')))))} "
                     f"(score {round(g.get('score', 0), 1)}, "
                     f"{g.get('attack_count', len(g.get('vulns', [])))} attack(s))")
                 story.append(Paragraph(header, body_style))
@@ -202,7 +202,7 @@ class PDFReportGenerator:
                     f"<b>{i}. {_xml_escape(str(g.get('method', '')))} "
                     f"{_xml_escape(str(g.get('path', '')))}</b> "
                     f"— {_xml_escape(str(g.get('severity', '')))} / "
-                    f"{_xml_escape(str(g.get('finding_status', '')))} "
+                    f"{_xml_escape(str(g.get('top_risk_group', g.get('top_risk_group', g.get('finding_status', '')))))} "
                     f"(score {round(g.get('score', 0), 1)})<br/>"
                     f"Vulnerabilities: {_xml_escape(vuln_names)}<br/>"
                     f"<i>Fix first: {_xml_escape(fix)}</i>",

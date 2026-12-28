@@ -81,7 +81,7 @@ TOPICS = [
         "id": "fix_first",
         "keywords": ["fix first", "what should i fix", "priorit", "top risk", "most important"],
         "text": _t(
-            "Start with the **Top Risks** on your scan results page — the 6 riskiest endpoints, ranked by score. Fix **Confirmed** findings first (proven with evidence), then **Suspected** ones. Each endpoint card tells you exactly what to fix first.",
+            "Start with the **Top Risks** on your scan results page — Confirmed endpoints first, then **Needs verification** (Suspected) endpoints; each group is ordered by severity. Each endpoint card tells you exactly what to fix first.",
             ur="اپنے اسکین کے نتائج میں **Top Risks** سے شروع کریں — اسکور کے لحاظ سے 6 سب سے خطرناک اینڈ پوائنٹس۔ پہلے **Confirmed** مسائل ٹھیک کریں (ثبوت کے ساتھ ثابت شدہ)، پھر **Suspected**۔",
             ar="ابدأ بـ **Top Risks** في صفحة النتائج — أخطر 6 نقاط نهاية مرتبة حسب الدرجة. أصلح نتائج **Confirmed** أولاً (مثبتة بدليل)، ثم **Suspected**.",
             es="Empieza por **Top Risks** en la página de resultados: los 6 endpoints más riesgosos, ordenados por puntuación. Corrige primero los hallazgos **Confirmed** (probados con evidencia) y luego los **Suspected**.",

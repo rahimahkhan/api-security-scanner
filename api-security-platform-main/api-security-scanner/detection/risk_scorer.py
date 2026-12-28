@@ -397,8 +397,10 @@ class RiskScorer:
               + BODY_MODEL_WEIGHT * (Layer 3 points <= 15)
               + PROOF_BONUS_POINTS when exploit proof is verified,
           capped at 100.
-        - Confidence is 1.0 whenever the signature layer fired and 0.0
-          when it did not — AI points alone never create a score.
+        - Confidence is 1.0 when proof is verified OR the signature
+          layer fired, and 0.0 only when neither fired — AI points
+          alone never create a score, but proof alone is sufficient
+          for ML points to contribute.
         - An UNPROVEN finding is further capped at UNPROVEN_SCORE_CAP
           (69.99), just below the Critical band: only verified proof
           takes a score to 70 or beyond. A lone confirmed signature
@@ -542,7 +544,7 @@ class RiskScorer:
         # The old hybrid multiplier shrank a signature-only finding to
         # 0.35x, which is part of why the shipped total underperformed
         # raw signature points in the 2026-11-27 ablation. The
-        # multiplier is 1.0 whenever the signature layer fired;
+        # multiplier is 1.0 when proof or signature fired;
         # layers_triggered is still counted (all three layers) for display.
         if has_proof:
             confidence, layers_triggered = 1.0, max(layers_triggered, 1)

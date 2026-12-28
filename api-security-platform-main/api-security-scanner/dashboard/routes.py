@@ -36,7 +36,7 @@ from dashboard.firebase_auth import (
 )
 from dashboard.results_grouping import (
     build_finding_stats, canonical_path, group_findings, summarize_findings,
-    VULN_STATUSES, TOP_RISKS_COUNT, severity_key
+    VULN_STATUSES, TOP_RISKS_COUNT, severity_key, select_top_risks
 )
 from dashboard.vuln_guide_content import GUIDE_CHECKS, get_check
 from dashboard.friendly_attacks import (
@@ -966,7 +966,7 @@ def results(session_id):
         attack_counts=attack_counts,
         progress_eta=format_scan_eta(session_data),
         endpoint_groups=endpoint_groups,
-        top_risks=endpoint_groups[:TOP_RISKS_COUNT],
+        top_risks=select_top_risks(endpoint_groups),
         group_summary=grouped["summary"],
         scan_summary=scan_summary,
         total_endpoints=total_endpoints,
@@ -1185,10 +1185,10 @@ def export_report(session_id):
     from reports.html_exporter import HTMLReportExporter
     from reports.sarif_exporter import SARIFReportExporter
     from flask import send_file
-    from dashboard.results_grouping import group_findings, TOP_RISKS_COUNT
+    from dashboard.results_grouping import group_findings, select_top_risks, TOP_RISKS_COUNT
 
     grouped = group_findings(findings_data)
-    top_risks = grouped["groups"][:TOP_RISKS_COUNT]
+    top_risks = select_top_risks(grouped["groups"])
     # Order findings by their endpoint group's score so top risks come
     # first in every export (SARIF keeps the flat finding list).
     group_rank = {}
