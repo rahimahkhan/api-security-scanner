@@ -91,7 +91,7 @@ class HTMLReportExporter:
                 <div class="card" style="margin-bottom:1rem;">
                     <div><strong>{i}. {_html.escape(str(g.get('method', '')))} {_html.escape(str(g.get('path', '')))}</strong>
                     <span class="badge {str(g.get('severity', 'low')).lower()}">{_html.escape(str(g.get('severity', '')))}</span>
-                    <span style="color:#94a3b8;font-size:0.85rem;">{_html.escape(str(g.get('finding_status', '')))} · {g.get('attack_count', len(g.get('vulns', [])))} attack(s) · score {round(g.get('score', 0), 1)}</span></div>
+                    <span style="color:#94a3b8;font-size:0.85rem;">{_html.escape(str(g.get('top_risk_group', g.get('top_risk_group', g.get('finding_status', '')))))} · {g.get('attack_count', len(g.get('vulns', [])))} attack(s) · score {round(g.get('score', 0), 1)}</span></div>
                     <ul>{attacks}</ul>
                 </div>
                 """
@@ -111,7 +111,7 @@ class HTMLReportExporter:
             <div class="card" style="margin-bottom:1rem;">
                 <div><strong>{i}. {_html.escape(str(g.get('method', '')))} {_html.escape(str(g.get('path', '')))}</strong>
                 <span class="badge {str(g.get('severity', 'low')).lower()}">{_html.escape(str(g.get('severity', '')))}</span>
-                <span style="color:#94a3b8;font-size:0.85rem;">{_html.escape(str(g.get('finding_status', '')))} · score {round(g.get('score', 0), 1)}</span></div>
+                <span style="color:#94a3b8;font-size:0.85rem;">{_html.escape(str(g.get('top_risk_group', g.get('top_risk_group', g.get('finding_status', '')))))} · score {round(g.get('score', 0), 1)}</span></div>
                 <ul>{vulns}</ul>
                 <div style="font-size:0.9rem;color:#cbd5e1;"><strong>Fix first:</strong> {_html.escape(str(g.get('fix_first', '')))}</div>
             </div>

@@ -1270,6 +1270,34 @@ def _target_access_failure(statuses):
     return None
 
 
+AUTH_HEADER_NAMES = ("Authorization", "X-API-Key", "Cookie")
+
+
+def _is_broken_auth_probe(test_item) -> bool:
+    return (str((test_item or {}).get("type", "")).startswith("Broken_Authentication")
+            or (test_item or {}).get("attack_category") == "Auth_Weakness")
+
+
+def _fetch_unauthenticated_baseline(request_engine, method, url):
+    """Baseline for Broken Authentication proof, with user auth stripped.
+
+    The normal baseline inherits the user's valid extra auth headers via
+    RequestEngine defaults, so it would not be rejected and Broken
+    Authentication could never Confirm. This auth-specific baseline
+    omits Authorization/X-API-Key/Cookie; normal baseline elsewhere is
+    unchanged.
+    """
+    req = request_engine.send_request(
+        method, url, omit_headers=AUTH_HEADER_NAMES, disable_cookies=True)
+    return {
+        "status_code": req.get("status_code", 200),
+        "response_size": req.get("response_size", 0),
+        "response_time": req.get("response_time", 0.0),
+        "response_body": req.get("response_body", ""),
+        "unauthenticated_baseline": True,
+    }
+
+
 def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: bool = False, session_id: int = None,
                  extra_headers: Optional[Dict[str, str]] = None, imported_endpoints=None, max_endpoints=None):
     """Run the full scan pipeline.
@@ -1681,6 +1709,12 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     "response_body": baseline_req.get("response_body", ""),
                 }
 
+                unauth_baseline_telemetry = None
+                if any(_is_broken_auth_probe(item) for item in _prelim_queue):
+                    with _in_flight():
+                        unauth_baseline_telemetry = _fetch_unauthenticated_baseline(
+                            request_engine, default_method, base_ep_url)
+
                 baseline_is_frontend_shell = _is_frontend_shell_response(
                     base_ep_url,
                     baseline_req.get("response_headers", {}),
@@ -1798,6 +1832,9 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                                 test_url,
                                 payload=payload_str,
                                 custom_headers=custom_headers,
+                                omit_headers=(("X-API-Key", "Cookie")
+                                              if _is_broken_auth_probe(test_item) else None),
+                                disable_cookies=_is_broken_auth_probe(test_item),
                                 json_payload=json_payload,
                                 query_params=query_params,
                                 form_data=form_data,
@@ -1880,6 +1917,8 @@ def run_pipeline(target_url: str, sarif_output: str = None, return_session_id: b
                     # the baseline is marked unusable for proof and
                     # baseline-relative error evidence cannot Confirm.
                     proof_baseline = baseline_telemetry
+                    if _is_broken_auth_probe(test_item) and unauth_baseline_telemetry is not None:
+                        proof_baseline = unauth_baseline_telemetry
                     _bound = req_data.get("bound_parameter") or ""
                     if payload_str and _bound:
                         _fb_key = json.dumps(

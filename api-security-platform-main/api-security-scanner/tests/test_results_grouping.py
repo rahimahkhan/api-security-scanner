@@ -1,5 +1,5 @@
 """Deduplication + endpoint grouping + scoring for the results page/exports."""
-from dashboard.results_grouping import group_findings, TOP_RISKS_COUNT
+from dashboard.results_grouping import group_findings, select_top_risks, TOP_RISKS_COUNT
 
 
 def _f(id, url="https://api.example.com/users", method="GET",
@@ -48,18 +48,23 @@ def test_method_distinguishes_groups():
     assert len(grouped["groups"]) == 2
 
 
-def test_scoring_confirmed_outranks_suspected():
+def test_top_risks_confirmed_group_above_needs_verification():
     findings = [
         _f(1, url="https://api.example.com/a", severity="High",
-           status="Suspected", risk=80.0),   # 7 + 1 = 8
-        _f(2, url="https://api.example.com/b", severity="High",
-           status="Confirmed", risk=70.0),   # 7 + 3 = 10
+           status="Suspected", risk=80.0),
+        _f(2, url="https://api.example.com/b", severity="Low",
+           status="Confirmed", risk=20.0),
         _f(3, url="https://api.example.com/c", severity="Critical",
-           status="Suspected", risk=60.0),   # 10 + 1 = 11
+           status="Suspected", risk=60.0),
+        _f(4, url="https://api.example.com/d", severity="Critical",
+           status="Informational", risk=90.0),
     ]
     groups = group_findings(findings)["groups"]
-    assert [g["path"] for g in groups] == ["/c", "/b", "/a"]
-    assert [g["score"] for g in groups] == [11, 10, 8]
+    assert [g["path"] for g in groups] == ["/b", "/c", "/a", "/d"]
+    top = select_top_risks(groups)
+    assert [g["path"] for g in top] == ["/b", "/c", "/a"]
+    assert [g["top_risk_group"] for g in top] == [
+        "Confirmed", "Needs verification", "Needs verification"]
 
 
 def test_group_takes_highest_severity_and_status():
@@ -68,7 +73,7 @@ def test_group_takes_highest_severity_and_status():
     g = group_findings(findings)["groups"][0]
     assert g["severity"] == "Critical"
     assert g["finding_status"] == "Suspected"
-    assert g["score"] == 11
+    assert g["score"] == 50.0
 
 
 def test_fix_first_uses_top_recommendation():
@@ -102,15 +107,16 @@ def test_uppercase_scorer_severities_sort_correctly():
     Grouping must sort by meaning, not by case — CRITICAL outranks Low."""
     findings = [
         _f(1, url="https://api.example.com/low", severity="Low",
-           status="Informational", risk=5.0),     # 1 + 0 = 1
+           status="Informational", risk=5.0),
         _f(2, url="https://api.example.com/crit", severity="CRITICAL",
-           status="Confirmed", risk=85.0),        # 10 + 3 = 13
+           status="Confirmed", risk=85.0),
         _f(3, url="https://api.example.com/high", severity="HIGH",
-           status="Suspected", risk=50.0),        # 7 + 1 = 8
+           status="Suspected", risk=50.0),
     ]
     groups = group_findings(findings)["groups"]
     assert [g["path"] for g in groups] == ["/crit", "/high", "/low"]
-    assert [g["score"] for g in groups] == [13, 8, 1]
+    assert [g["score"] for g in groups] == [85.0, 50.0, 5.0]
+    assert [g["path"] for g in select_top_risks(groups)] == ["/crit", "/high"]
     # Stored severities are normalized to canonical title case on ingest.
     assert groups[0]["severity"] == "Critical"
     assert groups[2]["severity"] == "Low"
@@ -298,3 +304,20 @@ def test_counts_reconcile_between_summary_and_groups():
     assert grouped["summary"]["attack_count"] == s["vulnerabilities"]
     assert grouped["summary"]["finding_count"] == 4
     assert s["findings_total"] == 4
+
+
+def test_same_endpoint_suspected_critical_does_not_elevate_confirmed_low():
+    findings = [
+        _f(1, url="https://api.example.com/mixed", attack="OpenRedirect",
+           severity="Low", status="Confirmed", risk=20.0),
+        _f(2, url="https://api.example.com/mixed", attack="SQLi",
+           severity="Critical", status="Suspected", risk=69.0),
+        _f(3, url="https://api.example.com/other", attack="XSS",
+           severity="High", status="Confirmed", risk=70.0),
+    ]
+    groups = group_findings(findings)["groups"]
+    mixed = [g for g in groups if g["path"] == "/mixed"][0]
+    assert mixed["finding_status"] == "Confirmed"
+    assert mixed["severity"] == "Low"
+    assert [v["attack_type"] for v in mixed["vulns"]] == ["OpenRedirect", "SQLi"]
+    assert [g["path"] for g in select_top_risks(groups)] == ["/other", "/mixed"]

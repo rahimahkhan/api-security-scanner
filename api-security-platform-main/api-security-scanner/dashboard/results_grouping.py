@@ -18,11 +18,10 @@ import json
 import re
 from urllib.parse import urlsplit, parse_qsl
 
-# Endpoint score = severity weight + status weight, taken from the group's
-# strongest single vulnerability. Confirmed findings outrank suspected ones
-# at the same severity.
-SEVERITY_WEIGHTS = {"Critical": 10, "High": 7, "Medium": 4, "Low": 1}
-STATUS_WEIGHTS = {"Confirmed": 3, "Suspected": 1, "Informational": 0}
+# Top Risks is proof-first: every Confirmed endpoint group ranks above every
+# Needs verification (Suspected) group. Within each status group, severity
+# orders first and risk score breaks ties. Informational-only groups remain
+# in endpoint results/exports but are excluded from Top Risks.
 
 SEVERITY_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
 STATUS_ORDER = {"Confirmed": 0, "Suspected": 1, "Informational": 2}
@@ -449,19 +448,27 @@ def group_findings(findings):
         for param in v["parameters"]:
             if param not in g["parameters"]:
                 g["parameters"].append(param)
-        score = (SEVERITY_WEIGHTS.get(severity_key(v["severity"]), 1)
-                 + STATUS_WEIGHTS.get(v["finding_status"], 0))
-        v["score"] = score
-        g["score"] = max(g["score"], score)
-        if SEVERITY_ORDER.get(severity_key(v["severity"]), 3) < SEVERITY_ORDER.get(severity_key(g["severity"]), 3):
-            g["severity"] = v["severity"]
-        if STATUS_ORDER.get(v["finding_status"], 2) < STATUS_ORDER.get(g["finding_status"], 2):
-            g["finding_status"] = v["finding_status"]
         g["max_risk"] = max(g["max_risk"], v["risk_score"])
 
     result = list(groups.values())
     for g in result:
-        g["vulns"].sort(key=lambda v: (-v["score"], -v["risk_score"]))
+        g["vulns"].sort(key=lambda v: (
+            STATUS_ORDER.get(v["finding_status"], 2),
+            SEVERITY_ORDER.get(severity_key(v["severity"]), 4),
+            -v["risk_score"], v["attack_type"]))
+        # Representative is the first vuln under proof-first ordering. Thus
+        # Confirmed Low + Suspected Critical on one endpoint is represented
+        # as Confirmed/Low; the suspected item stays nested for verification
+        # and does not elevate the endpoint above other Confirmed groups.
+        rep = g["vulns"][0]
+        g["finding_status"] = rep["finding_status"]
+        g["severity"] = rep["severity"]
+        g["top_risk_group"] = ("Confirmed" if rep["finding_status"] == "Confirmed"
+                               else "Needs verification" if rep["finding_status"] == "Suspected"
+                               else "Informational")
+        g["score"] = rep["risk_score"]
+        for v in g["vulns"]:
+            v["score"] = v["risk_score"]
         g["attack_count"] = len(g["vulns"])
         g["finding_count"] = sum(v["evidence_count"] for v in g["vulns"])
         g["fix_first"] = _fix_first_line(g)
@@ -477,14 +484,38 @@ def group_findings(findings):
              for v in g["vulns"]),
             default=0.0,
         )
-    result.sort(key=lambda g: (-g["score"], -g["max_risk"], -g["advisory"], g["path"]))
+    result.sort(key=lambda g: (
+        STATUS_ORDER.get(g["finding_status"], 2),
+        SEVERITY_ORDER.get(severity_key(g["severity"]), 4),
+        -g["score"], -g["advisory"], g["path"]))
 
     summary = {
         "endpoint_groups": len(result),
         "vulnerable_endpoints": len(result),
-        "critical_endpoints": sum(1 for g in result if g["severity"] == "Critical"),
-        "confirmed_endpoints": sum(1 for g in result if g["finding_status"] == "Confirmed"),
+        "critical_endpoints": sum(
+            1 for g in result if any(
+                v["severity"] == "Critical" and v["finding_status"] in VULN_STATUSES
+                for v in g["vulns"])),
+        "confirmed_endpoints": sum(
+            1 for g in result if any(
+                v["finding_status"] == "Confirmed" for v in g["vulns"])),
         "attack_count": sum(g["attack_count"] for g in result),
         "finding_count": sum(g["finding_count"] for g in result),
     }
     return {"groups": result, "summary": summary}
+
+
+def select_top_risks(groups, limit=TOP_RISKS_COUNT):
+    """Proof-first Top Risks selection from endpoint groups.
+
+    Confirmed groups first, then Needs verification (Suspected), each by
+    representative severity and risk. Informational-only groups excluded.
+    """
+    eligible = [g for g in groups or [] if g.get("finding_status") in VULN_STATUSES]
+    eligible.sort(key=lambda g: (
+        STATUS_ORDER.get(g.get("finding_status"), 2),
+        SEVERITY_ORDER.get(severity_key(g.get("severity")), 4),
+        -float(g.get("score") or 0.0),
+        -float(g.get("advisory") or 0.0),
+        g.get("path") or ""))
+    return eligible[:limit]

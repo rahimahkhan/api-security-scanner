@@ -159,6 +159,41 @@ def _next_hop_method(status_code: int, method: str) -> str:
     return method
 
 
+# Credentials a scan may carry (user-supplied target authentication, per-probe
+# tokens, FlowClient session cookies). Because redirects are followed
+# manually, httpx's built-in cross-host Authorization stripping never runs,
+# so the loops below must strip these themselves when a redirect crosses a
+# trust boundary.
+_CREDENTIAL_HEADER_NAMES = frozenset({"authorization", "x-api-key", "cookie"})
+
+
+def _redirect_crosses_credential_boundary(current_url: str, target_url: str) -> bool:
+    """True when following this redirect must not carry scan credentials.
+
+    Any hostname change counts — including to a subdomain or parent domain,
+    which are different origins that the user did not supply credentials
+    for — as does an HTTPS -> HTTP downgrade on the same host. A port-only
+    change or an HTTP -> HTTPS upgrade on the same host retains them.
+    Unparseable URLs fail closed (strip).
+    """
+    try:
+        current = urlparse(current_url)
+        target = urlparse(target_url)
+        current_host = (current.hostname or "").rstrip(".").lower()
+        target_host = (target.hostname or "").rstrip(".").lower()
+    except ValueError:
+        return True
+    if not current_host or not target_host or current_host != target_host:
+        return True
+    return current.scheme.lower() == "https" and target.scheme.lower() == "http"
+
+
+def _strip_credential_headers(headers: Dict[str, Any]) -> Dict[str, Any]:
+    """Copy of headers without credential headers (case-insensitive)."""
+    return {k: v for k, v in headers.items()
+            if k.lower() not in _CREDENTIAL_HEADER_NAMES}
+
+
 def _blocked_redirect_result(method: str, url: str, payload_str: str,
                              req_headers: Dict[str, Any], elapsed: float,
                              reason: str) -> Dict[str, Any]:
@@ -266,6 +301,13 @@ class RequestEngine:
             self._host_allow_cache[host] = cached
         return (True, "") if cached else (False, "target resolves to a private or internal address")
 
+    def _merged_headers(self, custom_headers=None, omit_headers=None):
+        headers = self.default_headers.copy()
+        if custom_headers:
+            headers.update(custom_headers)
+        omitted = {str(h).lower() for h in (omit_headers or [])}
+        return {k: v for k, v in headers.items() if k.lower() not in omitted}
+
     def send_request(
         self,
         method: str,
@@ -275,7 +317,9 @@ class RequestEngine:
         json_payload: Optional[Dict[str, Any]] = None,
         query_params: Optional[Dict[str, Any]] = None,
         form_data: Optional[Dict[str, Any]] = None,
-        follow_redirects: bool = True
+        follow_redirects: bool = True,
+        omit_headers: Optional[Any] = None,
+        disable_cookies: bool = False
     ) -> Dict[str, Any]:
         """
         Dispatches HTTP request to the target URL with provided payload and records performance metrics.
@@ -286,12 +330,13 @@ class RequestEngine:
         redirect to a private/internal host is refused — the hop is not
         fetched and a synthetic blocked result is returned. Pass
         follow_redirects=False (as the Open_Redirect probe does) to receive
-        the raw 3xx response without any following.
+        the raw 3xx response without any following. Credential headers
+        (Authorization, X-API-Key, Cookie) are stripped when a redirect
+        changes hostname (subdomains included) or downgrades HTTPS to
+        HTTP, and are not restored on later hops.
         """
         method_upper = method.upper()
-        req_headers = self.default_headers.copy()
-        if custom_headers:
-            req_headers.update(custom_headers)
+        req_headers = self._merged_headers(custom_headers, omit_headers)
 
         payload_str = payload or ""
         params, data, json_data = _prepare_request_parts(
@@ -348,6 +393,8 @@ class RequestEngine:
                 cur_params, cur_data, cur_json = params, data, json_data
                 hops = 0
                 while True:
+                    if disable_cookies:
+                        client.cookies.clear()
                     with client.stream(
                         method=cur_method,
                         url=cur_url,
@@ -357,6 +404,8 @@ class RequestEngine:
                         headers=req_headers
                     ) as response:
                         elapsed_time = time.time() - start_time
+                        if disable_cookies:
+                            client.cookies.clear()
                         location = response.headers.get("location")
                         if follow_redirects and response.status_code in _REDIRECT_STATUSES and location:
                             if hops >= MAX_REDIRECT_HOPS:
@@ -373,6 +422,16 @@ class RequestEngine:
                                     method_upper, target, payload_str,
                                     req_headers, elapsed_time, hop_reason
                                 )
+                            if _redirect_crosses_credential_boundary(
+                                    str(response.url), target):
+                                # Never forward scan credentials to a new
+                                # host or over a downgraded scheme. Reassign
+                                # (not copy-per-hop) so a later hop back to
+                                # the original host cannot regain them, and
+                                # clear the jar so absorbed session cookies
+                                # do not leak either.
+                                req_headers = _strip_credential_headers(req_headers)
+                                client.cookies.clear()
                             hops += 1
                             logger.info(
                                 "Following redirect %d [%s] %s -> %s",
@@ -427,7 +486,9 @@ class RequestEngine:
         json_payload: Optional[Dict[str, Any]] = None,
         query_params: Optional[Dict[str, Any]] = None,
         form_data: Optional[Dict[str, Any]] = None,
-        follow_redirects: bool = True
+        follow_redirects: bool = True,
+        omit_headers: Optional[Any] = None,
+        disable_cookies: bool = False
     ) -> Dict[str, Any]:
         """
         Asynchronously dispatches HTTP request using httpx.AsyncClient for high-throughput API testing.
@@ -436,9 +497,7 @@ class RequestEngine:
         like the sync path — see send_request.
         """
         method_upper = method.upper()
-        req_headers = self.default_headers.copy()
-        if custom_headers:
-            req_headers.update(custom_headers)
+        req_headers = self._merged_headers(custom_headers, omit_headers)
 
         payload_str = payload or ""
         params, data, json_data = _prepare_request_parts(
@@ -498,6 +557,8 @@ class RequestEngine:
                 cur_params, cur_data, cur_json = params, data, json_data
                 hops = 0
                 while True:
+                    if disable_cookies:
+                        client.cookies.clear()
                     async with client.stream(
                         method=cur_method,
                         url=cur_url,
@@ -507,6 +568,8 @@ class RequestEngine:
                         headers=req_headers
                     ) as response:
                         elapsed_time = time.time() - start_time
+                        if disable_cookies:
+                            client.cookies.clear()
                         location = response.headers.get("location")
                         if follow_redirects and response.status_code in _REDIRECT_STATUSES and location:
                             if hops >= MAX_REDIRECT_HOPS:
@@ -523,6 +586,13 @@ class RequestEngine:
                                     method_upper, target, payload_str,
                                     req_headers, elapsed_time, hop_reason
                                 )
+                            if _redirect_crosses_credential_boundary(
+                                    str(response.url), target):
+                                # See sync path: strip credentials at a host
+                                # change / scheme downgrade, permanently for
+                                # the remaining hops, jar included.
+                                req_headers = _strip_credential_headers(req_headers)
+                                client.cookies.clear()
                             hops += 1
                             logger.info(
                                 "Async following redirect %d [%s] %s -> %s",
