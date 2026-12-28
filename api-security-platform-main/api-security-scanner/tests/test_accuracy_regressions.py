@@ -501,6 +501,8 @@ def test_graphql_error_response_is_discovered_as_endpoint(monkeypatch):
             return False
         def get(self, _url):
             return FakeResponse()
+        def request(self, _method, _url, **_kwargs):
+            return FakeResponse()
 
     monkeypatch.setattr("core.discovery.httpx.Client", lambda **_kwargs: FakeClient())
     discovery = EndpointDiscovery("https://example.test/graphql", timeout=1, max_depth=0)

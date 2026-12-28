@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config.logging_config import logger
 from core.http_client import build_client, client_kwargs
+from core.target_validation import validate_redirect_target
 
 # Patterns for API paths hiding inside JavaScript (SPA fetch/XHR calls that a
 # plain HTML crawl would never see). Applied to inline <script> bodies and to
@@ -33,6 +34,17 @@ _JS_PATH_IGNORED_EXTENSIONS = (
 _JS_MAX_SCRIPTS_PER_PAGE = 12
 _JS_MAX_SCRIPT_BYTES = 512 * 1024
 _JS_MAX_PATHS_PER_PAGE = 60
+
+# Discovery follows redirects manually (never via httpx itself) so every hop
+# is validated through the same SSRF policy as probe requests
+# (core.target_validation.validate_redirect_target). A public target must not
+# bounce discovery into private/internal addresses.
+_MAX_REDIRECT_HOPS = 5
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+
+
+class _BlockedDiscoveryRedirect(httpx.RequestError):
+    """A discovery redirect hop was refused by the SSRF policy."""
 
 class EndpointDiscovery:
     """
@@ -134,6 +146,79 @@ class EndpointDiscovery:
             logger.debug(f"Discovery progress callback failed: {exc}")
 
     @staticmethod
+    def _redirect_hop(response, hops: int):
+        """Return the validated next URL for a redirect response, else None.
+
+        Raises _BlockedDiscoveryRedirect when the hop is refused (private or
+        internal destination, bad scheme, too many hops) so callers treat the
+        URL as unreachable instead of recording it as a discovered endpoint.
+        """
+        location = response.headers.get("location")
+        if response.status_code not in _REDIRECT_STATUSES or not location:
+            return None
+        if hops >= _MAX_REDIRECT_HOPS:
+            raise _BlockedDiscoveryRedirect(
+                f"too many discovery redirects (>{_MAX_REDIRECT_HOPS} hops)",
+                request=response.request,
+            )
+        ok, target, reason = validate_redirect_target(str(response.url), location)
+        if not ok:
+            raise _BlockedDiscoveryRedirect(
+                f"discovery redirect refused: {reason}", request=response.request
+            )
+        return target
+
+    @staticmethod
+    def _next_hop_method(status_code: int, method: str) -> str:
+        # Mirror httpx: 301/302/303 become GET (except HEAD); 307/308 keep it.
+        if status_code in (301, 302, 303) and method != "HEAD":
+            return "GET"
+        return method
+
+    @classmethod
+    def _validated_request(cls, client, method: str, url: str, **kwargs):
+        """client.request with every redirect hop SSRF-validated first."""
+        cur_method, cur_url, cur_kwargs = method, url, kwargs
+        hops = 0
+        while True:
+            response = client.request(
+                cur_method, cur_url, follow_redirects=False, **cur_kwargs
+            )
+            target = cls._redirect_hop(response, hops)
+            if target is None:
+                return response
+            hops += 1
+            next_method = cls._next_hop_method(response.status_code, cur_method)
+            if next_method == "GET" and cur_method != "GET":
+                cur_kwargs = {}
+            cur_method, cur_url = next_method, target
+
+    @classmethod
+    def _validated_stream(cls, client, method: str, url: str):
+        """Context manager: client.stream with SSRF-validated redirect hops."""
+        from contextlib import contextmanager
+
+        @contextmanager
+        def _stream():
+            cur_method, cur_url = method, url
+            hops = 0
+            while True:
+                with client.stream(
+                    cur_method, cur_url, follow_redirects=False
+                ) as response:
+                    target = cls._redirect_hop(response, hops)
+                    if target is None:
+                        yield response
+                        return
+                    hops += 1
+                    cur_method = cls._next_hop_method(
+                        response.status_code, cur_method
+                    )
+                    cur_url = target
+
+        return _stream()
+
+    @staticmethod
     def query_fields(url: str) -> List[str]:
         return list(parse_qs(urlparse(url).query, keep_blank_values=True).keys())
 
@@ -223,11 +308,11 @@ class EndpointDiscovery:
         import json
         import yaml
 
-        with build_client(httpx.Client, **client_kwargs(self.timeout)) as client:
+        with build_client(httpx.Client, **client_kwargs(self.timeout, follow_redirects=False)) as client:
             for spec_path in self.OPENAPI_SPEC_PATHS:
                 target_url = f"{self.base_url}{spec_path}"
                 try:
-                    resp = client.get(target_url)
+                    resp = self._validated_request(client, "GET", target_url)
                     if resp.status_code == 200 and len(resp.text.strip()) > 10:
                         spec_data = None
                         try:
@@ -311,7 +396,7 @@ class EndpointDiscovery:
         kept as a POST endpoint unless POST also 404s or 405s.
         """
         try:
-            post_resp = client.post(target_url, json={})
+            post_resp = EndpointDiscovery._validated_request(client, "POST", target_url, json={})
             return post_resp.status_code not in (404, 405)
         except httpx.RequestError:
             return False
@@ -323,8 +408,8 @@ class EndpointDiscovery:
         self.visited_urls.add(current_url)
 
         try:
-            with build_client(httpx.Client, **client_kwargs(self.timeout)) as client:
-                response = client.get(current_url)
+            with build_client(httpx.Client, **client_kwargs(self.timeout, follow_redirects=False)) as client:
+                response = self._validated_request(client, "GET", current_url)
 
                 # GraphQL commonly returns 400 JSON when no query is supplied; that still proves the endpoint exists.
                 content_type = response.headers.get("content-type", "")
@@ -440,7 +525,7 @@ class EndpointDiscovery:
             try:
                 # Streamed and capped: a bloated third-party bundle must not
                 # blow up discovery memory.
-                with client.stream("GET", script_url) as sresp:
+                with self._validated_stream(client, "GET", script_url) as sresp:
                     if sresp.status_code >= 400:
                         continue
                     chunks = []
@@ -487,12 +572,12 @@ class EndpointDiscovery:
             logger.info(f"Discovered {found} API paths from JavaScript on {current_url}")
 
     def _probe_common_paths(self) -> None:
-        with build_client(httpx.Client, **client_kwargs(self.timeout)) as client:
+        with build_client(httpx.Client, **client_kwargs(self.timeout, follow_redirects=False)) as client:
             for idx, relative_path in enumerate(self.COMMON_API_PATHS):
                 target_url = f"{self.base_url}{relative_path}"
                 if target_url not in self.visited_urls:
                     try:
-                        resp = client.get(target_url)
+                        resp = self._validated_request(client, "GET", target_url)
                         if resp.status_code < 404:
                             self.discovered_endpoints.append({"url": target_url, "method": "GET"})
                         elif resp.status_code == 405:

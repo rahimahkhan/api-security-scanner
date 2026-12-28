@@ -82,12 +82,15 @@ def test_js_api_paths_extracted_from_inline_script():
 def test_post_fallback_keeps_live_post_only_path():
     import httpx
     class _Resp:
+        headers = {}
         def __init__(self, status):
             self.status_code = status
     class _Client:
         def __init__(self, status):
             self._status = status
         def post(self, url, json=None):
+            return _Resp(self._status)
+        def request(self, method, url, json=None, **_kwargs):
             return _Resp(self._status)
         def get(self, url):
             raise httpx.RequestError("unreachable")
