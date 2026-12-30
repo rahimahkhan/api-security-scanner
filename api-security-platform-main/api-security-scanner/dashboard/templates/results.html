@@ -47,9 +47,9 @@ try {
     <button class="btn btn-outline btn-sm" style="color:#fff; border-color:rgba(255,255,255,0.35);" data-export-toggle type="button">Export &#9662;</button>
     <div class="export-menu">
         <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='pdf') }}">PDF</a>
-        <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='json') }}">JSON</a>
+        {% if is_authenticated %}<a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='json') }}">JSON</a>{% else %}<span class="export-locked" aria-disabled="true" title="Log in to export JSON">JSON <span aria-hidden="true">&#128274;</span></span>{% endif %}
         <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='html') }}">HTML</a>
-        <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='sarif') }}">SARIF</a>
+        {% if is_authenticated %}<a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='sarif') }}">SARIF</a>{% else %}<span class="export-locked" aria-disabled="true" title="Log in to export SARIF">SARIF <span aria-hidden="true">&#128274;</span></span>{% endif %}
     </div>
 </div>
 </span>
@@ -70,9 +70,9 @@ try {
         <button class="btn btn-outline" data-export-toggle type="button">Export &#9662;</button>
         <div class="export-menu">
             <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='pdf') }}">PDF</a>
-            <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='json') }}">JSON</a>
+            {% if is_authenticated %}<a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='json') }}">JSON</a>{% else %}<span class="export-locked" aria-disabled="true" title="Log in to export JSON">JSON <span aria-hidden="true">&#128274;</span></span>{% endif %}
             <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='html') }}">HTML</a>
-            <a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='sarif') }}">SARIF</a>
+            {% if is_authenticated %}<a href="{{ url_for('dashboard.export_report', session_id=session_data.id, format='sarif') }}">SARIF</a>{% else %}<span class="export-locked" aria-disabled="true" title="Log in to export SARIF">SARIF <span aria-hidden="true">&#128274;</span></span>{% endif %}
         </div>
     </div>
     </span>

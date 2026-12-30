@@ -351,6 +351,7 @@ table.data tbody tr:hover { background: var(--card-2); }
 .export-menu.open { display: block; }
 .export-menu a { display: block; padding: 0.5rem 0.75rem; border-radius: 7px; color: var(--text); font-size: 0.88rem; }
 .export-menu a:hover { background: var(--bg-soft); text-decoration: none; }
+.export-menu .export-locked { display: block; padding: 0.5rem 0.75rem; border-radius: 7px; color: var(--muted); font-size: 0.88rem; opacity: .65; cursor: not-allowed; }
 
 .filter-tabs { display: flex; gap: 1.1rem; border-bottom: 1px solid var(--border); margin-bottom: 1.1rem; }
 .filter-tab {

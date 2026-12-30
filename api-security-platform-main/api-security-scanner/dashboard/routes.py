@@ -1128,6 +1128,10 @@ def export_report(session_id):
     session_obj = get_session_for_user(session_id, user_id)
     if not session_obj or not _can_access_scan(session_id, getattr(session_obj, "user_id", None)):
         return "Session not found", 404
+    # Guests may export human-readable PDF/HTML only; machine-readable
+    # JSON/SARIF require a registered account.
+    if is_auth_enabled() and user_id is None and fmt in ("json", "sarif"):
+        return "Log in to export JSON or SARIF reports.", 403
 
     session_data = {
         "id": session_obj.id,

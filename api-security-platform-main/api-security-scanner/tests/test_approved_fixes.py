@@ -53,7 +53,12 @@ def test_guest_scan_bound_to_launching_browser(monkeypatch):
         assert res.status_code == 202
         assert owner.get(f"/results/{s.id}").status_code == 200
         assert owner.get(f"/api/sessions/{s.id}").status_code == 200
-        assert owner.get(f"/export/{s.id}?format=json").status_code == 200
+        assert owner.get(f"/export/{s.id}?format=pdf").status_code == 200
+        assert owner.get(f"/export/{s.id}?format=html").status_code == 200
+        assert owner.get(f"/export/{s.id}?format=json").status_code == 403
+        assert owner.get(f"/export/{s.id}?format=sarif").status_code == 403
+        results_html = owner.get(f"/results/{s.id}").data
+        assert b"export-locked" in results_html and b"Log in to export JSON" in results_html
         assert b"XSS" in owner.get(f"/finding/{f.id}").data
         assert other.get(f"/results/{s.id}").status_code == 404
         assert other.get(f"/api/sessions/{s.id}").status_code == 404
@@ -64,6 +69,19 @@ def test_guest_scan_bound_to_launching_browser(monkeypatch):
         assert get_session_for_user(s.id, None).status == "cancelled"
     finally:
         delete_session(s.id); _limiter.reset()
+
+
+def test_registered_user_exports_all_four_formats():
+    tag = uuid.uuid4().hex[:8]
+    user = get_or_create_firebase_user(f"fb-export-{tag}", f"export{tag}@gmail.com", f"export_{tag}")
+    s = save_scan_session(target_url="http://registered.test", status="complete", user_id=user.id)
+    client = _app(auth=True).test_client()
+    try:
+        with client.session_transaction() as sess: sess["user_id"] = user.id
+        for fmt in ("pdf", "html", "json", "sarif"):
+            assert client.get(f"/export/{s.id}?format={fmt}").status_code == 200
+    finally:
+        delete_session(s.id)
 
 
 def test_guest_assistant_and_ai_solution_require_login():
