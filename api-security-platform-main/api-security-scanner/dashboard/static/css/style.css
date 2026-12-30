@@ -1568,3 +1568,10 @@ tbody tr:hover .btn:hover,tbody tr:hover .btn-sm:hover{background:#0f1e2e!import
 .screen-frame.reveal.in:hover,.screen-frame-wide.reveal.in:hover{transform:perspective(1400px) rotateY(0) rotateX(0) rotate(0)}
 @media(max-width:760px){.screen-frame.reveal.in,.screen-frame-wide.reveal.in{transform:rotate(-.5deg)}.screen-frame.reveal.in:hover,.screen-frame-wide.reveal.in:hover{transform:rotate(0)}}
 @media(prefers-reduced-motion:reduce){.screen-frame.reveal.in,.screen-frame-wide.reveal.in{transition:none}}
+
+/* Guest locked navigation */
+.sidebar .nav-locked,.more-sheet .nav-locked{display:flex;align-items:center;gap:.6rem;padding:.6rem .8rem;border-radius:9px;color:var(--muted);font-size:.92rem;font-weight:500;opacity:.65;cursor:not-allowed}
+.more-sheet .nav-locked{width:100%;padding:.7rem .5rem;font-size:.95rem;border-bottom:1px solid var(--border)}
+.nav-lock{margin-left:auto;display:inline-flex}
+.nav-locked-icon,.nav-locked-fab{opacity:.55;cursor:not-allowed}
+.bottom-tabs .nav-locked-tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);font-size:.68rem;font-weight:500;padding:.3rem 0;opacity:.65;cursor:not-allowed}

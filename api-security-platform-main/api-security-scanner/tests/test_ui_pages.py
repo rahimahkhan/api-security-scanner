@@ -102,6 +102,57 @@ def test_app_pages_are_public_when_logged_out():
     # Guest banner shows on the dashboard for logged-out visitors.
     res = client.get("/dashboard")
     assert b"browsing as a guest" in res.data
+    assert res.data.count(b"nav-locked") >= 4
+    assert b'title="Log in to use Scan History"' in res.data
+    assert b'title="Log in to use AI Assistant"' in res.data
+
+
+def _sidebar_labels(html):
+    import re
+    aside = re.search(r'<aside class="sidebar"[^>]*>(.*?)</aside>', html, re.S)
+    assert aside, "sidebar not rendered"
+    body = re.sub(r'<div class="sidebar-foot">.*', "", aside.group(1), flags=re.S)
+    labels = []
+    for chunk in re.split(r"</(?:a|span)>", body):
+        text = re.sub(r"<[^>]+>", " ", chunk)
+        text = " ".join(text.split())
+        if text:
+            labels.append(text)
+    return aside.group(1), labels
+
+
+def test_guest_sidebar_matches_user_sidebar_with_locks():
+    # Guest sees the logged-in user's sidebar in the same order (Scanned
+    # APIs is a user item, not admin), with account-only items locked and
+    # no Admin entry. Admin sees the same sidebar plus Admin.
+    user_labels = ["Home", "Dashboard", "New Scan", "Scan History",
+                   "Finding Detail", "Scanned APIs", "Reports",
+                   "Vulnerability Guide", "AI Assistant"]
+    client = _app(auth=True).test_client()
+
+    aside, labels = _sidebar_labels(client.get("/dashboard").get_data(as_text=True))
+    assert labels == user_labels
+    for locked in ("Scan History", "Scanned APIs", "Reports", "AI Assistant"):
+        assert f'title="Log in to use {locked}"' in aside
+    assert "Admin" not in labels
+
+    user = _make_user()
+    try:
+        _login(client, user)
+        aside, labels = _sidebar_labels(
+            client.get("/dashboard").get_data(as_text=True))
+        assert labels == user_labels
+        assert 'href="/targets"' in aside  # Scanned APIs is a user link
+        assert "nav-locked" not in aside
+        assert "Admin" not in labels
+
+        with client.session_transaction() as sess:
+            sess["is_admin"] = True
+        aside, labels = _sidebar_labels(
+            client.get("/dashboard").get_data(as_text=True))
+        assert labels == user_labels + ["Admin"]
+    finally:
+        _cleanup_user(user)
 
 
 def test_protected_pages_redirect_to_login_when_logged_out():

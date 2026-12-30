@@ -54,12 +54,12 @@
     <form id="login-form" autocomplete="off">
         <div class="field">
             <label for="identifier">Email or username</label>
-            <input type="text" id="identifier" name="identifier" placeholder="you@gmail.com or your username" required autocomplete="off">
+            <input type="text" id="identifier" name="identifier" placeholder="Enter your email or username" required autocomplete="off">
         </div>
 
         <div class="field">
             <label for="password">Password</label>
-            <input type="password" id="password" name="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" required autocomplete="off">
+            <input type="password" id="password" name="password" placeholder="Enter your password" required autocomplete="off">
             <div class="pw-row">
                 <label class="show-pw"><input type="checkbox" id="show-pw"> Show password</label>
                 <a class="forgot-link" href="{{ url_for('dashboard.forgot_password') }}">Forgot password?</a>
@@ -76,6 +76,7 @@
     {% endif %}
 
     <p class="switch">New to Xploiter? <a href="{{ url_for('dashboard.signup') }}">Create an account</a></p>
+    <p class="switch"><a href="{{ url_for('dashboard.dashboard') }}">Continue as guest</a></p>
 </div>
 
 <p class="auth-foot">Use only on APIs you own or are authorized to test.</p>
