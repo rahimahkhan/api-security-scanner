@@ -102,6 +102,9 @@ def test_app_pages_are_public_when_logged_out():
     # Guest banner shows on the dashboard for logged-out visitors.
     res = client.get("/dashboard")
     assert b"browsing as a guest" in res.data
+    assert res.data.count(b"nav-locked") >= 4
+    assert b'title="Log in to use Scan History"' in res.data
+    assert b'title="Log in to use AI Assistant"' in res.data
 
 
 def test_protected_pages_redirect_to_login_when_logged_out():
